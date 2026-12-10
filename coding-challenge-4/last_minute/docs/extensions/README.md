@@ -1,0 +1,64 @@
+# Future business extensions (post-submission guide)
+
+> **Post-baseline scope.** Every document in this folder explores a business extension beyond the judged `./run.sh` stdin/stdout baseline. The baseline engine (`core.*`, `shell.*`, and `./run.sh`) stays isolated from extension code. After the baseline cleared all acceptance criteria, the team approved an isolated post-baseline demo for [capacity holds](capacity-hold.md) under `src/last_minute/coding_challenge_4/ext/` (with tests in `test/last_minute/coding_challenge_4/ext_capacity_hold_and_http_test.clj`), invoked only via `mise exec -- bb ext:demo` or `mise exec -- bb ext:serve 8080`. The other six documents remain unbuilt proposals.
+
+## What the submitted engine promises, and where it stops
+
+The challenge engine makes a tight, deterministic promise. Given a judge-supplied seven-file data folder ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)), structured JSON orders with exact whole-number weights ([ADR 0005](../decisions/0005-libraries-chosen-by-experiment.md)), and a single arrival-ordered writer ([ADR 0006](../decisions/0006-one-writer-and-ordered-output.md)), the engine quotes 1,000,000 orders well inside 60 seconds without ever reading the system clock ([ADR 0004](../decisions/0004-contracts-for-agent-edited-code.md)).
+
+Real parcel operations immediately push past four boundaries that the brief keeps static: merchants paste messy free-text addresses instead of clean master-data rows, urban streets block trucks during rush hour, checkout creates a time gap between quoting and payment where hubs fill or boards shift, and promised transit days drift during storms unless actual delivery dates feed back into the tables. The seven proposals below trace those pressures across three connected arcs.
+
+## How the seven proposals connect
+
+### 1. From messy merchant input to real urban streets
+
+Structured addresses are the prerequisite for every downstream calculation. When shops paste free-text Vietnamese addresses with alleys (`ngõ`, `hẻm`), abbreviations (`P.`, `Q.`, `TP.`), missing diacritics, or mixed pre-merger and post-merger names, the strict engine rejects valid orders.
+
+- Read [Vietnamese address parsing](address-nlp.md) to see how a deterministic gazetteer with a confidence-gated LLM or human fallback sits upstream of `core.normalize/parse-order`, keeping [ADR 0002](../decisions/0002-domain-values.md)'s typed intake and [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)'s era lookup unchanged.
+- Once an address resolves cleanly, a 15-depot road graph still misses motorbike-only alleys and rush-hour truck bans (`06:00–09:00`, `16:00–20:00`). Read [real geography and vehicle-aware routing](geography.md) for the two-tier split (precomputed inter-province linehaul plus cached offline embedded GraphHopper last-mile routing) and the dependency cycle it exposes: the current engine picks the vehicle *after* road distance, whereas real street profiles need the vehicle and departure hour *before* routing.
+
+### 2. From instant quoting to checkout holds, calendars, and backdated boards
+
+The submitted engine reserves hub weight permanently on arrival and assumes fuel and capacity boards never change mid-run. Four proposals relax those two assumptions together, and their policies interact directly:
+
+- Start with [capacity holds](capacity-hold.md) when checkout must reserve scarce hub space for `N` minutes before payment. Because valid next actions depend on lifecycle state (`requested`, `held`, `booked`, `expired`, `released`), holds form a state machine rather than a stateless table, backed by an append-only write-ahead log (WAL) and per-hub `atom` or `dosync` refs.
+- Follow with [price-lock window](price-lock-window.md) when a shopper expects their cart quote to stay frozen through checkout even if a fuel board changes. It pairs a stateless decision table with a signed edge token, and raises a coupled product decision: whether a price lock freezes money only or must also reserve hub space via [capacity holds](capacity-hold.md).
+- Read [pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) for time-of-day and holiday boundaries. Rolling post-cut-off orders (`17:00`) to `first-eligible-day` and layering Tết or typhoon closures over `board-on-or-before` shifts which pickup day a hold reserves and which fuel date a locked quote references.
+- Read [late fuel-board correction](late-board-correction.md) for what happens when a regulator or supplier backdates a fuel board after quotes were issued or locked. Adding a 2D `(effective_from, published_at)` board log lets the engine reproduce the original quote and decide between honouring it, issuing a credit or debit note, or waiving small deltas.
+
+All five policies in this arc (`capacity-hold`, `price-lock-window`, `pickup-cutoff`, `capacity-calendar`, and `late-board-correction`) face the same architectural question: where business rules live when developers own them in Git and deploy often. Their prototypes were measured side by side across plain Extensible Data Notation (EDN) tables, a small data domain-specific language (DSL) interpreter, and Clojure rule or statechart libraries (`odoyle-rules`, `fulcrologic/statecharts`). Follow:
+
+- [ADR 0009](../decisions/0009-where-business-rules-live.md) for the rule-placement decision, its working assumption, and the triggers that would justify moving to an external policy snapshot or a rule engine.
+- [Rule-representation comparison](../experiments/rule-representation-comparison.md) for the measured 100,000-order per-order costs, library defects (`62x` to `95x` overhead), rule-add rehearsals, and blind-read limits.
+- [dev/spikes/rule-representation/](../../dev/spikes/rule-representation/) to rerun the Clojure prototypes, check disabled-policy 1,000,000-order SHA-256 parity, or grade the held-out blind-read pack.
+
+### 3. Closing the loop from delivery outcomes to better promises
+
+Accurate holds and holiday calendars still miss Service Level Agreements (SLAs) when a corridor slows down unexpectedly during a storm. [Promise accuracy and lane transit learning](promise-accuracy.md) closes the feedback loop without breaking deterministic online quoting:
+
+- Follow [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md) for the boundary separating live quoting in Clojure from offline analytics, and [DuckDB audit speed](../experiments/duckdb-asof-audit-speed.md) for the offline scan baseline.
+- Follow [explain-a-quote cost](../experiments/explain-a-quote-cost.md) for the opt-in `--trace` fields (`lane_transit_days`, `extra_days`, `pickup_date`, `promised_date`) that join against actual delivery confirmations nightly to publish updated effective-dated `transit-days.json` boards through [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)'s existing lookup. Because confirmation lag creates a 4-day blind spot during a storm, automated learning pairs with manual overrides from [pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md).
+
+## Day-one seams to keep in `last_minute/`
+
+When rebuilding the submitted engine under `last-minute.coding-challenge-4`, keep only the thin seams that already serve the challenge brief and hold later extension work local. Treat these seams as build advice rather than a promise to implement any extension feature.
+
+| Proposal | Smallest day-one seam | Estimated day-one cost | Keep in the 6–8 hour box vs skip | Constraining decisions |
+| --- | --- | --- | --- | --- |
+| [capacity-hold](capacity-hold.md) | `HubCapacityBook` protocol (`used-weight`, `record-weight!`) in `core.dispatch-state` | 15–20 min | Keep `HubCapacityBook`. Skip `HoldStore`, `now` parameters, and lease fields. | [ADR 0006](../decisions/0006-one-writer-and-ordered-output.md), [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md) |
+| [geography](geography.md) | `RouteResolver` protocol or single lookup function between `pricing` and `routes` | 15–20 min | Keep the thin lookup boundary. Skip `:vehicle` or pickup-hour routing inputs. | [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md), [ADR 0006](../decisions/0006-one-writer-and-ordered-output.md) |
+| [address-nlp](address-nlp.md) | Pure `parse-address` boundary in `core.normalize` called by `parse-order` | 10–15 min | Keep the pure boundary function. Skip parser protocols, confidence scores, and free-text branches. | [ADR 0002](../decisions/0002-domain-values.md), [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md) |
+| [price-lock-window](price-lock-window.md) | Clock-free `core.temporal` and `SeenOrders` protocol in `core.dispatch-state` | 0 extra min | Covered by existing ADRs. Skip `expires_at`, signing secrets, and timestamps. | [ADR 0004](../decisions/0004-contracts-for-agent-edited-code.md), [ADR 0006](../decisions/0006-one-writer-and-ordered-output.md) |
+| [promise-accuracy](promise-accuracy.md) | Data-driven `transit_days` in `fees.json` and transit/promised fields in `--trace` | 5–10 min | Keep data-driven transit days and trace fields. Skip delivery tables and adaptive estimators. | [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md), [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md) |
+| [pickup-cutoff-and-capacity-calendar](pickup-cutoff-and-capacity-calendar.md) | Single `capacity-for-day` helper over `board-on-or-before` plus local `first-eligible-day` binding | 10 min | Keep the helper and local start-day binding. Skip `ZonedDateTime`, cut-offs, and holiday files. | [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md), [ADR 0009](../decisions/0009-where-business-rules-live.md) |
+| [late-board-correction](late-board-correction.md) | Single `board-on-or-before` lookup in `core.temporal` and open `fuel-board-schema` (no `:closed true`) | 5 min | Keep the single lookup and open schema. Skip 2D `as-of` indexing and `published_at` parameters. | [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md), [ADR 0009](../decisions/0009-where-business-rules-live.md) |
+
+Together, these thin seams add roughly 45–60 minutes on top of the planned ADRs (estimate) and keep every unbuilt feature out of the runtime path.
+
+## Open business choices before building any extension
+
+Every proposal above leaves concrete product decisions for Thomas, Grace, or a product owner before implementation begins:
+
+- Rule readability: have an outside reviewer (not the prototype author or same model) grade `dev/spikes/rule-representation/blind-read/inputs.edn` to settle whether a small data DSL justifies its `1.5x` to `2.4x` overhead over plain EDN tables ([ADR 0009](../decisions/0009-where-business-rules-live.md)).
+- Checkout promises: decide whether [price locks](price-lock-window.md) also reserve hub space via [capacity holds](capacity-hold.md), how long holds last, whether post-cut-off orders price on order date or rolled pickup date ([pickup cut-off](pickup-cutoff-and-capacity-calendar.md)), and whether [late boards](late-board-correction.md) default to `honour` or `re-quote`.
+- External data vs offline open data: decide whether production will stay on structured dual catalogues and offline OpenStreetMap routing, or pay for commercial Vietnam map and address APIs plus hosted LLM fallbacks under customer privacy rules ([address parsing](address-nlp.md), [real geography](geography.md)).
