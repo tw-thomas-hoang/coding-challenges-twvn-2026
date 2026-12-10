@@ -1,0 +1,22 @@
+;; Enforces clock and I/O isolation in core.* namespaces (no system clock, file I/O, or stdout).
+;; Does not forbid internal single-writer mutable structures (HashMapCapacityBook, ConcurrentHashMap route cache).
+{:ns-groups [{:pattern "^last-minute\\.coding-challenge-4\\.core\\..*" :name engine-core}]
+ :config-in-ns
+ {engine-core
+  {:hooks
+   {:analyze-call {java.time.LocalDate/now hooks.purity/forbid-clock
+                   java.time.LocalDateTime/now hooks.purity/forbid-clock
+                   java.time.Instant/now hooks.purity/forbid-clock
+                   java.time.ZonedDateTime/now hooks.purity/forbid-clock
+                   java.time.OffsetDateTime/now hooks.purity/forbid-clock
+                   java.lang.System/currentTimeMillis hooks.purity/forbid-clock
+                   java.lang.System/nanoTime hooks.purity/forbid-clock}}
+   :linters
+   {:delivery/impure-clock {:level :error}
+    :discouraged-var
+    {clojure.core/slurp {:message "Core namespaces must stay pure (no file I/O)." :level :error}
+     clojure.core/spit {:message "Core namespaces must stay pure (no file I/O)." :level :error}
+     clojure.core/println {:message "Core namespaces must never write to stdout." :level :error}
+     clojure.core/prn {:message "Core namespaces must never write to stdout." :level :error}}
+    :discouraged-namespace
+    {clojure.java.io {:message "Core namespaces must not import clojure.java.io; push I/O to the shell." :level :error}}}}}}
