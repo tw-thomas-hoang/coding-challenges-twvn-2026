@@ -26,10 +26,27 @@
                        (str/starts-with? trimmed "#")))))
        vec))
 
+(defn- scanned-files
+  "Returns the files under `root` that git would publish: tracked files plus untracked
+  files .gitignore does not exclude, so caches such as .clj-kondo/.cache never count.
+  Returns nil when `root` is not inside a git work tree."
+  [root]
+  (let [res (process/shell {:continue true :out :string :err :string :dir root}
+                           "git" "ls-files" "-z" "--cached" "--others" "--exclude-standard")]
+    (when (zero? (:exit res))
+      (->> (str/split (:out res) #"\u0000")
+           (remove str/blank?)
+           (remove #(str/ends-with? % "check-public-safe.sh"))
+           (map #(str (fs/path root %)))
+           (filter fs/regular-file?)
+           not-empty))))
+
 (defn run-check
-  "Scans `root-dir` with grep -rnE using generic local-path patterns and, unless
-  :generic-only is true, an external regex denylist (excludes .git, .mise, .cpcache,
-  target, check-public-safe.sh). Reports file:line locations without matched text.
+  "Scans the files git would publish under `root-dir` (tracked plus untracked files
+  that .gitignore does not exclude) with grep -nE, using generic local-path patterns
+  and, unless :generic-only is true, an external regex denylist. Outside a git work
+  tree it falls back to grep -rnE with .git, .mise, .cpcache and target excluded.
+  Reports file:line locations without matched text.
   Returns 0 on pass, 1 on hits, 2 on missing denylist or grep status 2."
   [root-dir {:keys [generic-only denylist-path]
              :or {generic-only false}}]
@@ -45,14 +62,19 @@
                          (errln (str "WARNING: --generic-only skips the private denylist (" denylist ")."))
                          generic-patterns)
                        (into generic-patterns (read-denylist denylist)))
-            grep-args (into ["grep" "-rnE"
-                             "--exclude-dir=.git"
-                             "--exclude-dir=.mise"
-                             "--exclude-dir=.cpcache"
-                             "--exclude-dir=target"
-                             "--exclude=check-public-safe.sh"]
-                            (concat (mapcat (fn [pat] ["-e" pat]) patterns)
-                                    [root]))
+            files (scanned-files root)
+            grep-args (if files
+                        (into ["grep" "-nHE"]
+                              (concat (mapcat (fn [pat] ["-e" pat]) patterns)
+                                      ["--"] files))
+                        (into ["grep" "-rnE"
+                               "--exclude-dir=.git"
+                               "--exclude-dir=.mise"
+                               "--exclude-dir=.cpcache"
+                               "--exclude-dir=target"
+                               "--exclude=check-public-safe.sh"]
+                              (concat (mapcat (fn [pat] ["-e" pat]) patterns)
+                                      [root])))
             result (apply process/shell {:continue true :out :string :err :string} grep-args)
             status (:exit result)
             hits (str/trimr (or (:out result) ""))]
