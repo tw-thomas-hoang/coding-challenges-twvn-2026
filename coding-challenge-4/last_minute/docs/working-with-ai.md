@@ -33,6 +33,8 @@ Not shown: book lookups in NotebookLM (one book per query) and Grace's separate 
 | Builder | `agy` | `src/`, `test/`, `scripts/`, `bb.edn`, `README.md`, `AGENTS.md`, `GLOSSARY.md` | Babashka checks, test-first engine rebuild (`S0`–`S8`), capacity-hold HTTP demo |
 | Cold reader | A different vendor's model | Read-only across `last_minute/` | Senior-Java mental map, 18 doc findings, comment and docstring review |
 | Book research | NotebookLM | Read-only, one book per query | Grounded pointers into eight engineering books, kept at `chapter not verified` until passages are read |
+| Routing agent | `agy` | `src/.../ext/` routing and vehicle-fit namespaces, `test-ext/`, `docs/extensions/geography.md`, `vehicle-fit.md` | Minimal in-process GraphHopper demo on free OpenStreetMap data, promise-percentile drill |
+| Business analyst | `agy` | `docs/extensions/split-linehaul-last-mile.md` | Analysis of a truck linehaul plus motorbike last-mile split, with options and acceptance criteria |
 
 The eight books queried in NotebookLM were *Clojure Applied*, *The Joy of Clojure*, *Fundamentals of Software Architecture*, *Software Architecture: The Hard Parts*, *Building Evolutionary Architectures*, *The Software Architect Elevator*, *Experimentation for Engineers*, and *Latency*.
 
@@ -66,11 +68,23 @@ Every mistake below happened during the rebuild and changed how the team worked 
 2. **Uniform template prose.** Early drafts repeated the same sentence rhythm and forced symmetry across options. Thomas spotted the pattern. The team changed writers and now treats `w-thomas-score` warnings as prompts to reread rather than targets to optimise away.
 3. **Self-judged blind readability test.** The rule-representation experiment included a "blind" readability test judged by the same model that wrote the rules. Review caught the conflict of interest, so the blind-read check stays marked as model-judged until a human reader runs it.
 4. **Upgraded evidence label in an index.** A summary table labelled a check `observed` when three of the four underlying files only reported it. Reading the linked files directly caught the mismatch, and the team downgraded the label to match the weakest source.
-5. **Slice commits that broke intermediate builds.** The first commit plan broke earlier slices because `bb.edn` loaded every task's namespace at startup, including namespaces added in later commits. Building each planned commit in a temporary Git worktree caught the break before pushing. Switching `bb.edn` to per-task `requiring-resolve` fixed it.
+5. **Slice commits that broke intermediate builds.** The first commit plan broke earlier slices because `bb.edn` loaded every task's namespace at startup, including namespaces added in later commits. Building each planned commit in a temporary Git worktree caught the break before pushing. Giving each task its own `:requires` fixed it.
 6. **Queued prompt reported as delivered.** The coordinator once reported a prompt as sent when the target agent's `herdr` tab was busy and had only queued the message. Thomas noticed the silent tab. The coordinator now confirms delivery in the target agent's transcript before reporting a handoff.
+
+## Extension work: routing, vehicle fit and the split question (2026-12-10)
+
+The routing extension shows how the team used agents when the question was bigger than the challenge.
+
+1. **Sharpen the question before research.** Thomas asked what production routing systems handle that our design does not. Before any agent ran, the coordinator rewrote the request around raw material (OpenStreetMap tags, the official truck-ban decisions of Hà Nội and Hồ Chí Minh City, carriers' own weight limits), named methods (two routing engines, property tests) and judges outside the model (the rules themselves, a second engine). The research agent then measured instead of summarising.
+2. **Thomas set the scope after the evidence.** The research showed that a real last mile is far beyond an 8-hour challenge. Thomas cut it to a minimal demo whose purpose is to show how the team enriched the seed dataset, allowed free data and open-source tools only, and asked for the promise percentile to be worked as a reliability drill: an indicator, target candidates, an error budget, and a customer-facing guarantee kept separate from the internal target.
+3. **A business analyst for a business question.** Whether a parcel should travel by truck between hubs and by motorbike for the last mile is a policy question, not a routing one. Thomas asked for a business-analyst agent. It checked how Vietnamese carriers move parcels, mapped rules and examples, compared options, ran a seeded experiment on the one-million-order load set, and wrote acceptance criteria. The split moved out of the routing agent's scope, so each question had one owner.
+4. **The coordinator verified before committing.** Before committing, the coordinator reran the doc and publication-safety checks, built the first extension commit on its own in a temporary worktree, and confirmed that the judged one-million-order output kept its SHA-256. GraphHopper sits behind its own dependency alias, and the map data stays out of Git.
+
+Mistake 7, found in this work: **the coordinator's first routing brief was too wide.** It asked for a van tier and a truck-plus-motorbike split. Thomas cut the scope after the agent had started, so the agent built both and then removed them; its journal shows the trimming slices. A later ownership note also sat in the busy tab's queue until the coordinator forced delivery. Settling scope with Thomas before launching an agent would have saved the rework.
 
 ## Still to add (2026-12-10)
 
 - **Grace's workflow.** The coordinator does not have visibility into Grace's own AI setup, prompts, or checks. Grace will add her section here directly.
 - **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).
+- **Extension decisions.** The promise percentile and guarantee terms, the split trigger, the motorbike carry limit, the transfer buffer, and what happens when a destination hub is full are open for Thomas and Grace (see [the extensions index](extensions/README.md)).
 - **Demo-day log.** Record how the team uses AI during the 10-minute live rule change at the presentation.
