@@ -1,9 +1,13 @@
 (ns last-minute.coding-challenge-4.ext.address-nlp
   "Deterministic Vietnamese address gazetteer, prefix-preserving parser, ward-point
-  bridge, and PII redactor. Reads provinces.json, mapping.csv, data/ext/wards.csv, and
-  data/ext/address-aliases.json once at startup; contains no hardcoded city names.
-  Low-confidence cases fail closed to :fallback for the optional libpython-clj Python NLP
-  fallback (ext.address-nlp-python)."
+  bridge, and PII redactor.
+
+  Boundaries: owns startup gazetteer loading (`load-gazetteer`, action) and pure
+  deterministic parsing, normalization, road-access detection, ward-point attachment, and
+  PII redaction (calculations). Preserves administrative prefixes (`P.`, `Q.`, etc.) until
+  disambiguation completes so post-merger 2-level wards resolve instead of colliding with
+  pre-merger districts. Routes low-confidence results to `:fallback` for the optional
+  Python NLP fallback (`ext.address-nlp-python`). Contains no hardcoded city names."
   (:require [clojure.data.csv :as csv]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -44,7 +48,9 @@
   #"(?i)(?:\b(?:số|so|ngõ|ngo|ngách|ngach|hẻm|hem|kiệt|kiet)\s+\d+[a-z0-9/\-]*|\b\d+/\d+[a-z0-9/\-]*|\b\d+[a-z]?\b(?=\s+(?:đường|duong|phố|pho|[a-zÀ-ỹ])))")
 
 (defn strip-diacritics
-  "Converts Vietnamese UTF-8 text to lowercase ASCII without diacritics."
+  "Removes Vietnamese diacritics from `s` (mapping `đ`/`Đ` to `d`/`D` and stripping NFD
+  combining marks) while preserving letter case. Returns `\"\"` when `s` is `nil` or
+  blank."
   ^String [^String s]
   (if (str/blank? s)
     ""
@@ -55,7 +61,9 @@
       (.replaceAll nfd "\\p{InCombiningDiacriticalMarks}+" ""))))
 
 (defn norm-ascii
-  "Normalizes an administrative unit token to lowercase ASCII with admin prefix stripped."
+  "Normalizes administrative unit text `s` to trimmed, single-spaced, lowercase ASCII with
+  diacritics removed and a single leading administrative prefix stripped. Returns `\"\"`
+  when `s` is `nil` or blank."
   ^String [^String s]
   (if (str/blank? s)
     ""
@@ -67,8 +75,10 @@
       (str/trim (str/replace a prefix-ascii-re "")))))
 
 (defn redact-pii
-  "Removes phone numbers and street-level house/alley numbers so logs and traces never
-  contain personally identifiable street numbers or phone numbers."
+  "Replaces Vietnamese phone numbers with `\"[PHONE]\"` and street-level house or alley
+  numbers with `\"[NUM]\"` in `raw`, collapsing whitespace. Returns `\"\"` when `raw` is
+  `nil` or blank. Intended for logs, traces, and deterministic seed keys; does not redact
+  personal names or free-form delivery notes."
   ^String [^String raw]
   (if (str/blank? raw)
     ""
@@ -79,8 +89,9 @@
         str/trim)))
 
 (defn detect-road-access
-  "Returns :alley when raw text indicates a narrow lane/alley (ngõ, ngách, hẻm, kiệt, or
-  slash-nested house number), otherwise :main."
+  "Returns `:alley` when `raw` contains an alley marker (`ngõ`, `ngách`, `hẻm`, `kiệt`,
+  `sẹc`, ASCII equivalents, or slash-nested house numbers such as `12/34`), otherwise
+  `:main` (including when `raw` is `nil`)."
   [^String raw]
   (if (and (some? raw) (re-find alley-re raw))
     :alley
@@ -96,8 +107,19 @@
       :else nil)))
 
 (defn load-gazetteer
-  "Loads the deterministic gazetteer from `data-dir` (provinces.json, mapping.csv) and
-  `ext-dir` (wards.csv, address-aliases.json). Validates aliases with Malli."
+  "Reads `provinces.json` and `mapping.csv` from `data-dir`, plus `wards.csv` and
+  `address-aliases.json` from `ext-dir`, and returns the gazetteer map shared by
+  `parse-deterministic` and `ext.address-nlp-python`:
+  - `:prov-exact` `{norm-name -> norm-name}`
+  - `:prov-ascii` `{norm-ascii -> norm-name}`
+  - `:aliases` `{lowercase-alias -> norm-name}` (validated against `AliasesSchema`)
+  - `:districts-by-prov` `{norm-prov -> #{norm-district ...}}`
+  - `:wards-by-prov-dist` `{[norm-prov norm-dist] -> #{norm-ward ...}}`
+  - `:wards-by-prov` `{norm-prov -> #{norm-ward ...}}`
+  - `:wards-table` ward lookup table from `ext.data/load-wards-csv`
+
+  Throws `ex-info` on invalid `address-aliases.json` or `wards.csv`, and I/O exceptions
+  when required files are missing."
   [data-dir ext-dir]
   (let [prov-raw (json/read-value (slurp (io/file data-dir "provinces.json") :encoding "UTF-8") read-mapper)
         aliases-raw (json/read-value (slurp (io/file ext-dir "address-aliases.json") :encoding "UTF-8") read-mapper)
@@ -116,7 +138,6 @@
         districts-by-prov (atom {})
         wards-by-prov-dist (atom {})
         wards-by-prov (atom {})]
-    ;; Seed from mapping.csv
     (doseq [{:keys [old_province old_district old_ward new_province new_ward]} mapping-rows]
       (let [op (norm/normalize-name old_province)
             od (norm/normalize-name old_district)
@@ -127,7 +148,7 @@
         (swap! wards-by-prov-dist update [op od] (fnil conj #{}) ow)
         (swap! wards-by-prov update np (fnil conj #{}) nw)
         (swap! wards-by-prov update op (fnil conj #{}) ow)))
-    ;; Seed all wards from data/ext/wards.csv so both cities' wards resolve in 2-level and 3-level forms
+    ;; Seed every ward from wards.csv into both 2-level and 3-level lookup sets so wards resolve in either form.
     (doseq [[[city ward] _] wards-table]
       (swap! wards-by-prov update city (fnil conj #{}) ward)
       (doseq [d (get @districts-by-prov city)]
@@ -141,8 +162,11 @@
      :wards-table wards-table}))
 
 (defn match-token
-  "Matches `raw-tok` against `exact-map`, `ascii-map`, and optional `aliases`.
-  Returns {:value :confidence :how} or nil."
+  "Matches `raw-tok` against `exact-map`, `ascii-map`, and optional `aliases` (may be
+  `nil`). Returns `{:value norm-str :confidence double :how kw}`, or `nil` when `raw-tok`
+  is `nil`, blank, or unmatched. Precedence: alias on diacritic-stripped raw text (`0.90`,
+  `:alias`), exact normalized name (`1.0`, `:exact`), alias on prefix-stripped ASCII
+  (`0.90`, `:alias`), then prefix-stripped ASCII (`0.92`, `:ascii`)."
   [raw-tok exact-map ascii-map aliases]
   (when-not (str/blank? raw-tok)
     (let [cleaned (-> (Normalizer/normalize (str raw-tok) Normalizer$Form/NFC)
@@ -181,7 +205,10 @@
       parts)))
 
 (defn attach-ward-point
-  "Attaches a deterministic point inside the ward from `wards-table` when present."
+  "Returns a deterministic seeded point map from `ext.routing-address/ward->seeded-point`
+  when `address` has non-empty `:province` and `:ward` present in `wards-table` (using
+  `seed-key`, defaulting to `\"addr\"` when `nil`), or `{:status :unknown-ward :ward-key
+  [province ward]}` otherwise."
   [wards-table address seed-key]
   (let [{:keys [province ward]} address]
     (if (and (seq province) (seq ward))
@@ -202,9 +229,20 @@
      :redacted-preview redacted}))
 
 (defn parse-deterministic
-  "Parses a messy Vietnamese address line using the deterministic gazetteer first.
-  Preserves P./Q. prefixes until disambiguation finishes so post-merger collisions
-  resolve as new wards instead of old districts."
+  "Parses Vietnamese address text `raw` against `gaz` (see `load-gazetteer`) with
+  confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
+  until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
+  2-level wards before pre-merger district matching.
+
+  Returns the parse-result map shared with `ext.address-nlp-python`:
+  - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
+  - `:road-access` `:alley` or `:main`
+  - `:point` seeded ward point map or `{:status :unknown-ward :ward-key [province ward]}`
+  - `:confidence` `double` in `[0.0, 1.0]` rounded to 3 decimal places
+  - `:method` `:deterministic`
+  - `:route` `:auto` when `:confidence >= threshold`, otherwise `:fallback`
+  - `:reason` keyword describing the matched or failed branch
+  - `:redacted-preview` PII-redacted text used as the ward-point seed"
   ([gaz raw] (parse-deterministic gaz raw 0.85))
   ([gaz raw threshold]
    (let [parts (split-address-parts (str raw))]
@@ -228,13 +266,12 @@
                  ward-cands-2l (get-in gaz [:wards-by-prov prov] #{})
                  w2-exact (into {} (map (fn [w] [w w])) ward-cands-2l)
                  w2-ascii (into {} (map (fn [w] [(norm-ascii w) w])) ward-cands-2l)]
-             ;; If last token explicitly carries a ward prefix (P./Phường), check 2-level new ward first!
+             ;; Explicitly ward-prefixed last tokens resolve as 2-level post-merger wards before district matching.
              (if-let [w2-explicit (when (and last-tok (= :ward last-hint))
                                     (match-token last-tok w2-exact w2-ascii nil))]
                (finish-result gaz raw {:province prov :district nil :ward (:value w2-explicit)}
                               (min (double p-conf) (double (:confidence w2-explicit)))
                               :deterministic threshold :post-merger-2level)
-               ;; Otherwise try 3-level (district + ward)
                (if-let [dist-m (when last-tok (match-token last-tok dist-exact dist-ascii nil))]
                  (let [dist (:value dist-m)
                        d-conf (double (:confidence dist-m))
@@ -250,7 +287,6 @@
                      (finish-result gaz raw {:province prov :district dist :ward nil}
                                     (* 0.55 (min (double p-conf) d-conf))
                                     :deterministic threshold :old-ward-unmatched)))
-                 ;; Fallback to 2-level ward match without explicit prefix
                  (if-let [w2-m (when last-tok (match-token last-tok w2-exact w2-ascii nil))]
                    (finish-result gaz raw {:province prov :district nil :ward (:value w2-m)}
                                   (min (double p-conf) (double (:confidence w2-m)))

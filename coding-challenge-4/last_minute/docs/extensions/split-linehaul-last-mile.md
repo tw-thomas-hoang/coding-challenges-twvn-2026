@@ -8,7 +8,7 @@
 
 **Recommendation.** Keep single-leg quoting in the judged baseline (`judgement`). If Mini Delivery/works later builds a production quote engine, adopt **`dest-hub-split`** as the default for inter-hub orders (`distance_km > motorbike_max_km`) that fit motorbike limits (`<= 20 kg`, `<= 50 × 40 × 50 cm`), paired with a **separate destination-hub capacity board** and **`hub-pickup`** (or curb-side handover) for heavy parcels in truck-blocked alleys.
 
-One finding from our `1,000,000`-order 11.11 experiment drives that pairing (`observed`): `606,878` of `940,437` valid orders (`64.53%`) are truck orders that physically fit on a motorbike. Routing those inbound parcels through the existing origin motorbike pools in `capacity.json` pushes destination queues to `54` days in Đà Nẵng and `35` days in Hà Nội, because the brief sized those hubs for outbound pickup only. So adding a dedicated destination capacity board sized to the 7-day inbound rate is mandatory; doing so cuts destination slip back to `0` days at `p99` (`max 1` day).
+One finding from our historical `1,000,000`-order 11.11 simulation drives that pairing (`reported`; see [split-linehaul-last-mile experiment](../experiments/split-linehaul-last-mile.md) for the recovered `1,000`-order reproducible check): `606,878` of `940,437` valid orders (`64.53%`) are truck orders that physically fit on a motorbike. Routing those inbound parcels through the existing origin motorbike pools in `capacity.json` pushes destination queues to `54` days in Đà Nẵng and `35` days in Hà Nội, because the brief sized those hubs for outbound pickup only. So adding a dedicated destination capacity board sized to the 7-day inbound rate is mandatory; doing so cuts destination slip back to `0` days at `p99` (`max 1` day).
 
 **Decisions only Thomas and Grace can make:**
 
@@ -141,23 +141,23 @@ Four design options answer the split question. Every option assumes the judged `
 
 ## 5. Seeded experiment on the 1,000,000-order load set
 
-To move the split decision from guesswork to numbers, we ran a Python simulation in `$TMPDIR` against the full `load/orders-1m.jsonl.gz` fixture and `load/data/` (`1,000,000` input lines, `940,437` unique valid orders, `49,884` duplicates, `9,679` rejected, all dated `2025-11-11`; `observed`).
+To move the split decision from guesswork to numbers, an earlier Python simulation ran in `$TMPDIR` against the full `load/orders-1m.jsonl.gz` fixture and `load/data/` (`1,000,000` input lines, `940,437` unique valid orders, `49,884` duplicates, `9,679` rejected, all dated `2025-11-11`; `reported`). Because that `$TMPDIR` script was not committed at the time, its `1,000,000`-order figures stay labelled `reported`. The recovered runnable simulator and new `1,000`-order verification live in [split-linehaul-last-mile experiment](../experiments/split-linehaul-last-mile.md) (new verification checks `1,000` orders, not `1,000,000`).
 
 ### Parcel profile and split volume under three rule candidates
 
-Every valid order in the 11.11 load set weighed `<= 7,200 g` chargeable weight (`p50 = 2,619 g`, `p90 = 4,526 g`, `p99 = 4,966 g`, `0` orders `> 20 kg`, `0` orders exceeding `50 × 40 × 50 cm`; `observed`). In other words, `100%` of the 11.11 load set physically fits on a motorbike, yet `606,878` orders (`64.53%`) are assigned to `truck` because `distance_km > 35 km`.
+Every valid order in the 11.11 load set weighed `<= 7,200 g` chargeable weight (`p50 = 2,619 g`, `p90 = 4,526 g`, `p99 = 4,966 g`, `0` orders `> 20 kg`, `0` orders exceeding `50 × 40 × 50 cm`; `reported`). In other words, `100%` of the 11.11 load set physically fits on a motorbike, yet `606,878` orders (`64.53%`) are assigned to `truck` because `distance_km > 35 km`.
 
 Because `orders-1m.jsonl.gz` carries ward-level addresses without street coordinates, we overlaid deterministic per-`order_id` flags using the observed urban rates from [real geography](geography.md): alley shares of `53.0%` in Hồ Chí Minh, `32.2%` in Hà Nội, and `30.0%` elsewhere (Experiment 1), plus an inner-ring peak truck-ban hit rate of `35.6%` in Hà Nội and Hồ Chí Minh (`66%` ban-zone overlap from Experiment 4 across `6.5` peak hours of a `12`-hour daytime delivery window, `inferred`).
 
 | Rule candidate | Definition | Split orders on 1M load set | Share of valid orders (`940,437`) | Heavy-in-alley exceptions (1M load vs `vehicle-fit.md` 120-parcel mix) |
 | --- | --- | ---: | ---: | --- |
-| **`all-truck-interhub`** | Every `truck` order (`> 35 km`) fitting `<= 20 kg` and `<= 50 × 40 × 50 cm` | `606,878` | `64.53%` | `0` in 1M load (`observed`); `2–6` per `120` parcels (`1.7–5.0%`) in `vehicle-fit.md` (`observed`) |
+| **`all-truck-interhub`** | Every `truck` order (`> 35 km`) fitting `<= 20 kg` and `<= 50 × 40 × 50 cm` | `606,878` | `64.53%` | `0` in 1M load (`reported`); `2–6` per `120` parcels (`1.7–5.0%`) in `vehicle-fit.md` (`observed`) |
 | **`alley-only`** | Bike-eligible `truck` orders landing in a seeded narrow alley | `227,876` | `24.23%` | Same (`0` in 1M load; `2–6` per `120` parcels in heavy mix) |
 | **`alley-or-ban`** | Bike-eligible `truck` orders landing in a seeded alley or peak truck ban | `288,599` | `30.69%` | Same (`0` in 1M load; `2–6` per `120` parcels in heavy mix) |
 
 ### Destination hub overload: why origin `capacity.json` cannot be reused
 
-The sharpest finding came from comparing each destination province's inbound truck weight against the motorbike daily capacity already listed in `load/data/capacity.json` (`observed`):
+The sharpest finding came from comparing each destination province's inbound truck weight against the motorbike daily capacity already listed in `load/data/capacity.json` (`reported`):
 
 | Destination province | `capacity.json` daily motorbike cap | Outbound motorbike load (11.11) | Inbound truck load (11.11) | Inbound truck orders | Inbound load / daily cap |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -166,7 +166,7 @@ The sharpest finding came from comparing each destination province's inbound tru
 | **Đồng Nai** | `23,000 kg` | `160,680 kg` (`7.0 d`) | `333,116 kg` | `128,092` | `14.5 days` |
 | **Hồ Chí Minh** | `87,000 kg` | `606,170 kg` (`7.0 d`) | `495,591 kg` | `189,950` | `5.7 days` |
 
-The brief sized `capacity.json` so every origin hub drains the 11.11 surge in `6–7` days (`baseline origin pickup slip: mean 2.98 d, p50 3 d, p90 6 d, max 6 d`, `observed`). Reusing those origin motorbike caps for inbound truck splits floods Đà Nẵng and Hà Nội with `38–56` days of freight:
+The brief sized `capacity.json` so every origin hub drains the 11.11 surge in `6–7` days (`baseline origin pickup slip: mean 2.98 d, p50 3 d, p90 6 d, max 6 d`, `reported`). Reusing those origin motorbike caps for inbound truck splits floods Đà Nẵng and Hà Nội with `38–56` days of freight:
 
 | Rule candidate and destination pool | Split orders | Dest slip mean | Dest slip `p50` | Dest slip `p90` | Dest slip `p99` | Dest slip max (worst hub) |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -180,7 +180,7 @@ The brief sized `capacity.json` so every origin hub drains the 11.11 surge in `6
 
 The right-sized dedicated pool set daily destination caps to each hub's 7-day inbound rate (`Hà Nội 44 t`, `Hồ Chí Minh 71 t`, `Đà Nẵng 64 t`, `Đồng Nai 48 t`) with `transfer_days = 1`. Because origin truck hubs already spread the 11.11 surge across `7` pickup days, inbound arrivals smooth out naturally and destination slip collapses to `0` days at `p99` (`max 1` day). The only net shift to `promised_date` is the explicit `+1` day transfer buffer.
 
-**What this experiment does not prove.** The 11.11 load set contains no heavy parcels (`> 7.2 kg`) and no street coordinates, so heavy-in-alley counts still rely on [vehicle fit](vehicle-fit.md)'s `120`-parcel hub-day mix (`2–6` parcels, `observed`) and OpenStreetMap (OSM) alley percentages from [real geography](geography.md).
+**What this experiment does not prove.** The 11.11 load set contains no heavy parcels (`> 7.2 kg`) and no street coordinates, so heavy-in-alley counts still rely on [vehicle fit](vehicle-fit.md)'s `120`-parcel hub-day mix (`2–6` parcels, `observed`) and OpenStreetMap (OSM) alley percentages from [real geography](geography.md). In addition, the recovered Rule-C simulator in [split-linehaul-last-mile experiment](../experiments/split-linehaul-last-mile.md) omits the motorbike-fit weight and dimension gate (`<= 20 kg`, `<= 50 × 40 × 50 cm`), so its split counts apply only to the original all-bike-fit load and cannot be extrapolated directly to heavier parcel mixes.
 
 ---
 

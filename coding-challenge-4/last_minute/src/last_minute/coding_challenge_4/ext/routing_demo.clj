@@ -1,13 +1,19 @@
 (ns last-minute.coding-challenge-4.ext.routing-demo
-  "City-agnostic post-baseline routing extension demo behind `mise exec -- bb ext:routing-demo`.
-  Loads all wards, truck-ban polygons, dated vehicle-fit boards, and promise policy once at
-  startup from `data/ext/` (validated with Malli). Contains no hardcoded city names.
-  For each city present in `data/ext/`, demonstrates:
-  1. Two-vehicle gate (motorbike or truck, or flag) with dated city ban windows
-  2. Ward-level centroid bridge (reusing core.normalize/normalize-name)
-  3. In-process GraphHopper 11.1 (motorbike, truck, peak truck-ban polygon, 50 m snap guard)
-  4. Ward-keyed route cache on one seeded hub-day (5,000 orders) and ban-window snap impact
-  5. Calibrated last-mile SLI / SLO / SLA sensitivity table (p50, p90, p95) beside promised_date."
+  "CLI action driver for the city-agnostic routing extension demo (`mise exec -- bb ext:routing-demo`).
+
+  Owns end-to-end console wiring across ext.data, ext.vehicle-fit, ext.routing-address,
+  ext.routing-graphhopper, ext.routing-cache, and ext.routing-promise: loads datasets
+  once from data/ext/ (validated with Malli) and prints five sections per city:
+  1. Two-vehicle gate, ward centroid bridge, GraphHopper route, and p90/p50 promise
+  2. Peak truck-ban snap/block impact across 50 seeded ward pairs (50 m snap guard)
+  3. Ward-keyed cache benchmark on 5,000 seeded hub-day orders (latencies in us)
+  4. Calibrated SLI/SLO/SLA table (p50, p90, p95) on 10,000 held-out synthetic trips
+  5. Regime sensitivity under the calibrated p90 promise (10,000 trips per regime)
+
+  Leaves fetching `.osm.pbf` extracts into `.map-cache/` (or setting `CC4_OSM_PBF`) to
+  the caller. Contains no hardcoded city names. Side effects: reads data/ext/ and OSM
+  extracts, writes GraphHopper caches under `.map-cache/gh-cache/`, writes to
+  stdout/stderr, and calls `System/exit` with code 2 on missing inputs."
   (:require [clojure.java.io :as io]
             [last-minute.coding-challenge-4.ext.data :as ext-data]
             [last-minute.coding-challenge-4.ext.routing-address :as raddr]
@@ -19,6 +25,7 @@
 
 (set! *warn-on-reflection* true)
 
+;; 0-indexed floor(p * n) quantile clamped to n - 1 on pre-sorted microsecond latency array.
 (defn- percentile ^double [^doubles sorted-vals ^double p]
   (let [n (alength sorted-vals)]
     (if (zero? n)
@@ -28,7 +35,8 @@
 
 (defn- build-sample-orders
   "Builds four representative sample quotes for `city` using wards from `ward-table`
-  (one outside-ban origin to inside-ban destination) with no hardcoded city names."
+  (outside-ban origin to inside-ban destination) with no hardcoded city names. Assumes
+  `ward-table` contains at least one outside-ban ward and one inside-ban ward for `city`."
   [ward-table city]
   (let [city-wards (mapv #(get ward-table %) (raddr/wards-for-city ward-table city))
         outside (first (filter (complement :in-ban-zone?) city-wards))
@@ -82,7 +90,9 @@
       :linehaul-km 10}]))
 
 (defn- measure-ban-impact
-  "Measures truck-ban snap/block rate across 50 seeded ward-to-ward pairs during peak hour."
+  "Measures peak (`[7 30]`) vs off-peak (`[11 0]`) light-truck routing across 50 seeded
+  distinct ward pairs, counting non-`:ok` peak routes as blocked and peak routes longer
+  by >50 m as detoured. Assumes `city` has at least two wards in `ward-table`."
   [router ward-table city board]
   (let [wards (raddr/wards-for-city ward-table city)
         rng (Random. 42)
@@ -148,6 +158,7 @@
        :p99-us (percentile lat-us 0.99)
        :base-mins (vec base-mins)})))
 
+;; Precedence: CC4_OSM_PBF env var, then per-city center slice, then full country extract.
 (defn- resolve-pbf-for-slug [slug]
   (let [env-pbf (System/getenv "CC4_OSM_PBF")
         slice-pbf (str ".map-cache/" slug "-center.osm.pbf")
@@ -299,8 +310,14 @@
           (gh/close-router! router))))))
 
 (defn -main
-  "Runs the city-agnostic routing extension demo for all cities in `data/ext/` (or a single
-  city selected via `--city <slug>`)."
+  "Runs the city-agnostic routing extension demo for every city in `data/ext/` (or a
+  single city selected via `--city <slug>` in `args`), evaluating vehicle-fit boards
+  and truck-ban polygons effective on `\"2026-07-05\"`.
+
+  Side effects: reads `data/ext/` and `.osm.pbf` extracts from `CC4_OSM_PBF` or
+  `.map-cache/`, populates GraphHopper caches under `.map-cache/gh-cache/<slug>-demo`,
+  prints formatted reports to stdout, and calls `(System/exit 2)` when `--city` matches
+  no dataset or an OSM extract is missing."
   [& args]
   (let [ext-data (ext-data/load-ext-data "data/ext")
         board (ext-data/vehicle-fit-board-on ext-data "2026-07-05")

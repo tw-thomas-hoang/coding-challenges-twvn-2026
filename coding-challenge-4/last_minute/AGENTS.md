@@ -38,6 +38,7 @@ Every guard below is a normative requirement for the engine and its docs:
 - Process orders in arrival order, keep one writer for first-seen deduplication and hub capacity, preserve brief section 2.7 JSON key order, and flush stdout after every quote line ([ADR 0006](docs/decisions/0006-one-writer-and-ordered-output.md)).
 - Verify book or article claims against original passages, or keep their limited evidence label (`chapter not verified`, `reported`, `inferred`). Never fabricate test-driven development (TDD) or pre-registration history; if criteria were written after a run, state that plainly ([ADR 0008](docs/decisions/0008-linking-decisions-experiments-and-scratchpads.md)).
 - Keep the repository public-safe: no employer names, private hosts, personal paths, or secrets in any file.
+- **Clojure docstrings and comments (all `core/`, `shell/`, and `ext/` namespaces):** Follow `w-thomas` (`engineer-in-code` register) and idiomatic Clojure doc style (baselines: [domain.clj](src/last_minute/coding_challenge_4/core/domain.clj) and [temporal.clj](src/last_minute/coding_challenge_4/core/temporal.clj)). Lead docstrings with what the function returns or does, naming exact args, shapes, units, `nil` behavior, side effects, and caller obligations. Namespace docs explain ownership and boundaries, and shared data shapes live at their definitions instead of repeating in callers. Comments state non-obvious intent, invariants, or trade-offs without restating the code or making unmeasured runtime claims.
 
 ## How controls work here
 

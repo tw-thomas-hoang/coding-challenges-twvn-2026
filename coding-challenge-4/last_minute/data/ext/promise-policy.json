@@ -1,6 +1,20 @@
 {
   "default_percentile": "p90",
   "calibration_slope": 1.45,
+  "control": {
+    "slope": 1.45,
+    "buffer_min": 11.2
+  },
+  "city_models": {
+    "Hà Nội": {
+      "slope": 2.20,
+      "buffer_min": 7.0
+    },
+    "Hồ Chí Minh": {
+      "slope": 2.05,
+      "buffer_min": 8.1
+    }
+  },
   "multipliers": {
     "shortest_path": 1.00,
     "p50": 1.47,

@@ -57,16 +57,34 @@ For a senior JVM engineer reading the Clojure source for the first time, follow 
 4. [pricing.clj](src/last_minute/coding_challenge_4/core/pricing.clj) for the flat 8-stage validation and pricing pipeline (`evaluation-stages`).
 5. [dispatch_state.clj](src/last_minute/coding_challenge_4/core/dispatch_state.clj), [dispatch.clj](src/last_minute/coding_challenge_4/core/dispatch.clj), and [stream.clj](src/last_minute/coding_challenge_4/shell/stream.clj) for single-writer hub booking, deduplication, and per-line stdout flushing.
 
-## Post-baseline extension demo
+## Post-baseline extensions: one-command story
 
-The embedded `capacity-hold` HTTP server lives under `src/last_minute/coding_challenge_4/ext/` with zero extra dependencies, holds volatile in-memory state (standalone WAL helpers are not wired to HTTP), and never alters `./run.sh` stdin/stdout output:
+Beyond the judged `./run.sh` baseline, five isolated extensions ground the pickup-side quote engine in Vietnamese operations using free data only. They rely on OpenStreetMap extracts, municipal truck-ban decisions, carrier limits, and open natural language processing (NLP) libraries. Every extension keeps the engine's five invariants intact: no hub-day over-allocation, clock-free core, determinism, data-driven rules, and byte-identical `./run.sh` output. Extension dependencies live strictly in `deps.edn` aliases (`:ext-http`, `:ext-routing`, `:ext-address-nlp`).
+
+Run the entire five-act story in one command (about 5 seconds, explainable in 5 minutes):
 
 ```bash
-mise exec -- bb ext:demo          # prints 16-shop last-room race and sequential preview/book timings
-mise exec -- bb ext:serve 8080    # starts the local HTTP server on port 8080
+mise exec -- bb ext:story-demo
 ```
 
-Automated assertions for read-after-write freshness, zero oversell, idempotent release, and WAL replay live in [ext_capacity_hold_and_http_test.clj](test/last_minute/coding_challenge_4/ext_capacity_hold_and_http_test.clj) (run by `bb check:engine`).
+The command walks through five acts in order:
+
+1. **Messy Vietnamese addresses:** parses raw alley and abbreviated addresses while redacting personally identifiable information (PII) via the deterministic gazetteer (`ext.address-nlp`, optional Python fallback via `mise exec -- bb ext:address-eval`).
+2. **Hà Nội and Hồ Chí Minh City wards, motorbike limits, and truck bans:** evaluates dated `data/ext/vehicle-fit-boards.json` (`20 kg` and `50 x 40 x 50 cm` motorbike cap, Hà Nội `01/2026/QĐ-UBND` and Hồ Chí Minh City `23/2019/QĐ-UBND` ban windows) and routes over cached OpenStreetMap extracts with GraphHopper `11.1` and a `50 m` snap guard (`truck@07:30=snap-rejected` is expected during peak ban hours; if `.map-cache/` has no extracts, live routing is skipped until you run `mise exec -- bb ext:fetch-osm`).
+3. **Delivery-promise target:** applies per-city joint-tuned `p90` last-mile models from `data/ext/promise-policy.json` (Hà Nội `2.20x + 7.0 min`, Hồ Chí Minh City `2.05x + 8.1 min`, beside the `1.45x + 11.2 min` control) with a `10`-minute Service Level Agreement (SLA) grace window and `15,000 VND` credit.
+4. **Hardened capacity holds over Jetty 12:** runs a 16-shop concurrent last-room race over Ring + reitit + Muuntaja on Jetty 12 (`ext.http-ring`, virtual threads, shell-owned monotonic server clock, O(1) active-hold indexes, `X-Hold-Durability: volatile-in-memory`) and proves four adversarial invariants live (future caller clock ignored, non-canonical date rejected `400`, mismatched `hold_id` reuse rejected `409`, unknown release rejected `404`).
+5. **Live rule-change rehearsal:** raises the motorbike weight cap from `20 kg` to `30 kg` in a temporary JSON copy and reloads with zero code edits, flipping a `25 kg` parcel from truck to motorbike.
+
+Verification commands for the extension layer:
+
+```bash
+mise exec -- bb test:http      # 60 assertions: contract, adversarial repros, 64-shop race, concurrent HTTP test.check, hub isolation
+mise exec -- bb test:routing   # 223 assertions: dual-city GraphHopper routing and property checks
+mise exec -- bb test:address   # 16 assertions: libpython-clj + underthesea + rapidfuzz fallback
+mise exec -- bb ext:serve 8080 # starts the local Jetty 12 capacity-hold server on port 8080
+```
+
+Five further proposals (third `van` tier, split linehaul and last mile, price-lock window, pickup cut-off and capacity calendar, and late fuel-board correction) stay cut from implementation as documented future proposals in [Future business extensions](docs/extensions/README.md). The legacy Java Development Kit (JDK) `HttpServer` adapter was retired in favour of Jetty 12 after adversarial testing exposed 8 contract failures and client hangs.
 
 ## Working with AI
 

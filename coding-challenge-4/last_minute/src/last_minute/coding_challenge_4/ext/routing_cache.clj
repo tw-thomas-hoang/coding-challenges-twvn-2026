@@ -1,22 +1,32 @@
 (ns last-minute.coding-challenge-4.ext.routing-cache
-  "Thread-safe last-mile route cache keyed by origin/destination cell (or ward/exact),
-  vehicle, and time bucket. Uses ConcurrentHashMap + AtomicLong counters matching
-  core.routes/make-route-resolver so repeated pairs never hit the routing engine."
+  "Last-mile route cache combining pure key-derivation calculations (`point->key`,
+  `request->cache-key`) with stateful ConcurrentHashMap caching actions
+  (`make-cached-router`, `route!`, `stats`).
+
+  Owns unbounded in-memory caching keyed by `[origin-key dest-key vehicle time-bucket]`
+  and atomic hit/miss counters matching core.routes/make-route-resolver. Leaves
+  eviction, cache sizing, invalidation across board or map updates, and time-bucket
+  classification to callers."
   (:import [java.util.concurrent ConcurrentHashMap]
            [java.util.concurrent.atomic AtomicLong]))
 
 (set! *warn-on-reflection* true)
 
+;; Quantizes to primitive long grid indices so floating-point noise does not split keys.
 (defn- quantize-coord
   ^long [^double v ^double scale]
   (Math/round (* v scale)))
 
 (defn point->key
-  "Converts {:lat :lon :ward-key} to a cache key component according to `key-mode`:
-  - :exact      -> [lat lon] rounded to 6 decimals (~0.1 m)
-  - :cell-100m  -> ~100 m grid cell (0.001 deg rounding)
-  - :cell-250m  -> ~250 m grid cell (0.0025 deg rounding)
-  - :ward       -> :ward-key (falls back to :cell-100m if absent)"
+  "Returns a cache-key component for a point map (`{:lat :lon :ward-key}`, WGS84
+  decimal degrees) under `key-mode`:
+  - `:exact`     [lat-q lon-q] rounded to 6 decimal places (~0.1 m at the equator)
+  - `:cell-100m` [lat-q lon-q] rounded to 0.001 deg (~111 m latitude; longitude scales by cos(lat))
+  - `:cell-250m` [lat-q lon-q] rounded to 0.0025 deg (~278 m latitude; longitude scales by cos(lat))
+  - `:ward`      `:ward-key` when truthy, falling back to `:cell-100m` when nil or absent
+
+  Throws ex-info (`{:key-mode key-mode}`) on an unknown `key-mode`. Throws
+  NullPointerException if `:lat` or `:lon` is nil whenever coordinate quantization runs."
   [key-mode {:keys [lat lon ward-key]}]
   (case key-mode
     :exact [(quantize-coord (double lat) 1000000.0)
@@ -32,7 +42,14 @@
                     {:key-mode key-mode}))))
 
 (defn request->cache-key
-  "Builds the deterministic cache key [origin-key dest-key vehicle time-bucket]."
+  "Returns the 4-element cache key `[origin-key dest-key vehicle time-bucket]` for a
+  routing request map (`:from`, `:to`, `:vehicle`, `:time-bucket`), delegating `:from`
+  and `:to` to `point->key` under `key-mode` and defaulting nil/absent `:time-bucket`
+  to `:open`.
+
+  Caller obligation: set `:time-bucket` whenever routing depends on time-of-day policy
+  (such as peak truck-ban windows). Does not inspect `:departure-hour-min`, `:profile`,
+  or `:board`."
   [key-mode {:keys [from to vehicle time-bucket]}]
   [(point->key key-mode from)
    (point->key key-mode to)
@@ -40,8 +57,12 @@
    (or time-bucket :open)])
 
 (defn make-cached-router
-  "Wraps `router-fn` (fn [req] -> route-result) in a ConcurrentHashMap cache.
-  Options: {:key-mode :cell-100m|:cell-250m|:exact|:ward} (default :cell-100m)."
+  "Returns a stateful cached-router handle wrapping `router-fn` (`(fn [req] -> non-nil)`)
+  with an unbounded ConcurrentHashMap and zeroed AtomicLong hit/miss counters.
+
+  Optional second map accepts `:key-mode` (`:cell-100m`, `:cell-250m`, `:exact`, or
+  `:ward`; default `:cell-100m`). Does not validate `:key-mode` eagerly; an unsupported
+  mode throws on the first `route!` call."
   ([router-fn]
    (make-cached-router router-fn {}))
   ([router-fn {:keys [key-mode] :or {key-mode :cell-100m}}]
@@ -52,9 +73,17 @@
     :misses (AtomicLong. 0)}))
 
 (defn route!
-  "Looks up `req` in `cached-router`. On hit, returns the cached map without invoking
-  the underlying router. On miss, computes via `:router-fn`, stores the result (including
-  blocked/snap-rejected responses), and returns it."
+  "Looks up `req` in a cached-router handle from `make-cached-router` and returns the
+  route result map.
+
+  On a hit, increments `:hits` and returns the cached map without invoking `:router-fn`.
+  On a miss, increments `:misses`, invokes `:router-fn`, stores the result with
+  `ConcurrentHashMap/putIfAbsent` (including `:no-route` and `:snap-rejected` maps),
+  and returns the computed result.
+
+  Concurrency and nil contract: concurrent misses for the same key may invoke
+  `:router-fn` more than once (no in-flight deduplication); `:router-fn` must return a
+  non-nil value or `putIfAbsent` throws NullPointerException."
   [{:keys [router-fn key-mode ^ConcurrentHashMap cache ^AtomicLong hits ^AtomicLong misses]} req]
   (let [k (request->cache-key key-mode req)
         cached (.get cache k)]
@@ -69,7 +98,12 @@
           res)))))
 
 (defn stats
-  "Returns {:hits :misses :total :size :hit-rate :key-mode} for `cached-router`."
+  "Returns `{:key-mode :hits :misses :total :size :hit-rate}` for a cached-router handle
+  from `make-cached-router`, where `:hit-rate` is `(/ hits total)` as a double (`0.0`
+  when `:total` is 0).
+
+  Reads `:hits`, `:misses`, and `(.size cache)` without a cross-field lock, so under
+  concurrent `route!` traffic `:size` and `:misses` form an approximate snapshot."
   [{:keys [key-mode ^ConcurrentHashMap cache ^AtomicLong hits ^AtomicLong misses]}]
   (let [h (.get hits)
         m (.get misses)

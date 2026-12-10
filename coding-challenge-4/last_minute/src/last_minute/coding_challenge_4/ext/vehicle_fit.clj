@@ -1,25 +1,38 @@
 (ns last-minute.coding-challenge-4.ext.vehicle-fit
-  "Data-driven two-vehicle gate (motorbike or truck, or flag) evaluated before street
-  routing. Consumes a dated vehicle-fit board loaded from data/ext/vehicle-fit-boards.json
-  via core.temporal/board-on-or-before. Contains no hardcoded city names or policy values."
+  "Pure calculations for the pre-routing two-vehicle gate (motorbike, truck, or flag).
+
+  Owns single-leg vehicle eligibility and flag-reason precedence against a dated
+  vehicle-fit board loaded from data/ext/vehicle-fit-boards.json via
+  ext.data/vehicle-fit-board-on (see ext.data/load-vehicle-fit-boards for the
+  normalized board shape and units). Leaves board selection, ward-level
+  :in-ban-zone? lookup, and street routing to callers. Contains no hardcoded
+  city names or policy values."
   (:require [last-minute.coding-challenge-4.core.normalize :as norm]))
 
 (set! *warn-on-reflection* true)
 
 (defn hour-min->minutes
-  "Converts [hour minute] (0..23, 0..59) to minutes since midnight."
+  "Returns minutes since midnight as a primitive long for 24-hour `[h m]` (0..23, 0..59).
+  Does not validate hour or minute bounds; nil `h` or `m` throws NullPointerException."
   ^long [[h m]]
   (+ (* 60 (long h)) (long m)))
 
 (defn city-ban-config
-  "Returns the truck-ban config for normalized `city` in `board`, or nil if absent."
+  "Returns the truck-ban config map for `city` in `board` after normalizing `city`
+  via core.normalize/normalize-name, or nil when `city` is nil or absent from
+  `:city-truck-bans`."
   [board city]
   (when (some? city)
     (get-in board [:city-truck-bans (norm/normalize-name city)])))
 
 (defn truck-banned?
-  "Returns true when `departure-hour-min` falls inside any half-open [start end) ban window
-  for `city` and `truck-class` (:light or :heavy) in `board`."
+  "Returns true when `departure-hour-min` (`[h m]`) falls inside any half-open
+  `[start end)` ban window (minutes since midnight) for `city` and `truck-class`
+  (`:light` or `:heavy`) in `board`, false otherwise.
+
+  Returns false when `city` has no ban config or `truck-class` has no windows.
+  Caller must pass a non-nil `[h m]` vector for `departure-hour-min`; nil throws
+  NullPointerException before the city lookup runs."
   [board city truck-class departure-hour-min]
   (let [t (hour-min->minutes departure-hour-min)
         windows (get-in (city-ban-config board city) [:windows truck-class])]
@@ -30,8 +43,11 @@
            windows))))
 
 (defn truck-class-for-weight
-  "Returns :heavy when `chargeable-weight-g` meets or exceeds the city's heavy threshold
-  in `board`, else :light."
+  "Returns `:heavy` when `chargeable-weight-g` (grams) is greater than or equal to
+  the city's `:heavy-threshold-g` in `board`, else `:light`.
+
+  Falls back to `:light` when `city` is nil or absent from `:city-truck-bans`.
+  When a city threshold exists, a nil `chargeable-weight-g` throws NullPointerException."
   [board city chargeable-weight-g]
   (if-let [thresh (:heavy-threshold-g (city-ban-config board city))]
     (if (>= (long chargeable-weight-g) (long thresh))
@@ -39,6 +55,7 @@
       :light)
     :light))
 
+;; Parcel rotation is permitted, so sorting both 3-tuples checks fit in any axis-aligned orientation.
 (defn- dims-fit?
   [dimensions max-dims-cm]
   (if (or (nil? dimensions) (= :dims/absent dimensions))
@@ -49,8 +66,13 @@
       (every? true? (map <= parcel-sorted limit-sorted)))))
 
 (defn fits-vehicle-capacity?
-  "Returns true when weight and dimensions fit `vehicle-cfg` (ignoring road access, ban
-  windows, and linehaul distance)."
+  "Returns true when `vehicle-cfg` is `:enabled?` and parcel weight and dimensions fit
+  `:max-chargeable-g`, `:max-actual-g` (grams), and `:max-dims-cm` (cm, allowing
+  axis-aligned rotation).
+
+  Defaults `:actual-weight-g` to `:chargeable-weight-g` when nil or absent; skips
+  dimension checks when `:dimensions` is nil or `:dims/absent`. Ignores road access,
+  ban windows, and linehaul distance (evaluated by `decide-vehicle`)."
   [vehicle-cfg {:keys [chargeable-weight-g actual-weight-g dimensions]}]
   (let [cw (long chargeable-weight-g)
         aw (long (or actual-weight-g chargeable-weight-g))]
@@ -59,6 +81,7 @@
          (<= aw (long (:max-actual-g vehicle-cfg)))
          (dims-fit? dimensions (:max-dims-cm vehicle-cfg)))))
 
+;; Missing :linehaul-km defaults to 0; nil :departure-hour-min skips ban-window enforcement.
 (defn- fits-single-leg?
   [board vehicle-cfg parcel]
   (let [{:keys [city road-access departure-hour-min in-ban-zone? linehaul-km chargeable-weight-g]} parcel
@@ -83,14 +106,26 @@
     :fits-vehicle))
 
 (defn decide-vehicle
-  "Evaluates `parcel` against a dated `board` loaded from data/ext/vehicle-fit-boards.json
-  and returns a discriminated decision map:
-  - {:decision :assign :vehicle :vehicle/motorbike|:vehicle/truck :reason <kw>}
-  - {:decision :flag   :reason <kw>}
+  "Evaluates `parcel` against dated vehicle-fit `board` in `:tier-order` and returns
+  a discriminated decision map:
+  - {:decision :assign :vehicle vehicle-kw :reason reason-kw} for the first eligible
+    vehicle in `:tier-order` (`:reason` is `:fits-motorbike`, `:fits-truck`, or `:fits-vehicle`)
+  - {:decision :flag :reason reason-kw} when no single-leg vehicle qualifies, checking
+    reasons in order: `:exceeds-max-fleet-capacity`, `:alley-beyond-motorbike-range`,
+    `:alley-exceeds-motorbike-cap`, `:truck-ban-active`, `:no-eligible-vehicle`
 
-  Input keys: :city, :chargeable-weight-g, :actual-weight-g (optional), :dimensions
-  (:dims/absent or {:length-cm :width-cm :height-cm}), :road-access (:main or :alley),
-  :departure-hour-min ([h m] or nil), :in-ban-zone? (boolean), :linehaul-km (long)."
+  `parcel` keys:
+  - `:city`                string or nil
+  - `:chargeable-weight-g` long, grams (required)
+  - `:actual-weight-g`     long, grams (optional; defaults to `:chargeable-weight-g`)
+  - `:dimensions`          nil, `:dims/absent`, or {:length-cm :width-cm :height-cm} in cm
+  - `:road-access`         `:main` or `:alley`
+  - `:departure-hour-min`  `[h m]` or nil (nil disables ban-window checks)
+  - `:in-ban-zone?`        boolean
+  - `:linehaul-km`         long, km (optional; defaults to 0)
+
+  Non-goal: does not validate non-negative weights or distances; callers validate
+  upstream before invoking the gate."
   [board parcel]
   (let [vehicles (:vehicles board)
         tier-order (:tier-order board)

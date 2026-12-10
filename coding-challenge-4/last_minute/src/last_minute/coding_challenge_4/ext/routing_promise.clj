@@ -1,9 +1,27 @@
 (ns last-minute.coding-challenge-4.ext.routing-promise
-  "Computes last-mile arrival-time promises at a configured percentile (p50, p90, p95),
-  evaluates Service Level Indicators (SLIs), internal Service Level Objectives (SLOs) with
-  hub-day error budgets, and customer-facing Service Level Agreements (SLAs) with breach
-  credit exposure, and simulates regime sensitivity from data/ext/promise-policy.json.
-  Always reports :last-mile-promise beside the brief's :promised-date, never replacing it."
+  "Pure calculations for last-mile arrival-time promises, SLI/SLO/SLA evaluation,
+  synthetic traffic-regime simulation, and linear+buffer promise calibration.
+
+  Owns percentile and city-calibrated ETA calculation (`compute-last-mile-promise`,
+  `attach-last-mile-promise`), hub-day error-budget and breach-credit evaluation
+  (`evaluate-sli`, `evaluate-slo-and-sla`), deterministic synthetic trip generation
+  (`simulate-regime-trips`), and model fitting/tuning (`fit-promise-model`,
+  `apply-promise-model`, `evaluate-multi-seed`, `tune-promise-joint`). Leaves loading
+  and validating `policy` from data/ext/promise-policy.json (via
+  ext.data/load-promise-policy) and street routing to callers.
+
+  Invariant: `attach-last-mile-promise` reports `:last-mile-promise` beside the
+  brief's `:promised-date` and never alters `:promised-date` or baseline quote fields.
+
+  Shared shapes:
+  - Trip map: `{:base-min double :promised-min double :actual-min double}` (minutes;
+    simulated trips also include `:regime` keyword)
+  - Promise model: `{:slope double :buffer-min double}` where
+    `promised-min = base-min * slope + buffer-min` (dimensionless slope, buffer in minutes)
+
+  Units across this namespace: routing input `:duration-ms` in ms, all ETA/trip
+  durations and buffers in minutes, rates in `[0.0, 1.0]`, SLA credits in VND."
+  (:require [last-minute.coding-challenge-4.core.normalize :as norm])
   (:import [java.util Arrays Random]))
 
 (set! *warn-on-reflection* true)
@@ -11,6 +29,7 @@
 (defn- round-1dp ^double [^double x]
   (/ (double (Math/round (* x 10.0))) 10.0))
 
+;; 0-indexed floor(p * n) quantile clamped to n - 1; caller must pre-sort `sorted-vals` ascending.
 (defn- percentile-sorted ^double [^doubles sorted-vals ^double p]
   (let [n (alength sorted-vals)]
     (if (zero? n)
@@ -18,35 +37,96 @@
       (let [idx (min (dec n) (int (Math/floor (* p (double n)))))]
         (aget sorted-vals idx)))))
 
+(defn city-promise-model
+  "Returns `{:slope double :buffer-min double :source kw}` for `city` in `policy`
+  after normalizing `city` via core.normalize/normalize-name, falling back to
+  `:control` when `city` is nil, normalizes to empty, or is absent from `:city-models`.
+
+  `:buffer-min` is in minutes and `:source` is `:city-model` or `:control`. Throws
+  ex-info (`{:city :normalized-city}`) when neither a matching city model nor
+  `:control` exists in `policy`."
+  [policy city]
+  (let [nc (when (some? city) (norm/normalize-name city))
+        city-m (when (seq nc) (get-in policy [:city-models nc]))
+        chosen (or city-m (:control policy))]
+    (when-not chosen
+      (throw (ex-info "Promise policy missing both matching city model and :control"
+                      {:city city :normalized-city nc})))
+    {:slope (double (:slope chosen))
+     :buffer-min (double (:buffer-min chosen))
+     :source (if city-m :city-model :control)}))
+
 (defn compute-last-mile-promise
-  "Computes percentile ETA minutes from a routing result {:status :ok :duration-ms ...}
-  using `policy` loaded from data/ext/promise-policy.json. Returns nil when not :ok."
-  [route-res {:keys [percentile multipliers]}]
-  (when (= :ok (:status route-res))
-    (let [base-min (/ (double (:duration-ms route-res)) 60000.0)
-          mult (double (or (get multipliers percentile)
-                           (throw (ex-info (str "Unknown ETA percentile: " percentile)
-                                           {:percentile percentile}))))
-          p50-mult (double (get multipliers :p50))
-          p90-mult (double (get multipliers :p90))
-          p95-mult (double (get multipliers :p95))]
-      {:percentile percentile
-       :multiplier mult
-       :base-route-min (round-1dp base-min)
-       :eta-min (round-1dp (* base-min mult))
-       :p50-eta-min (round-1dp (* base-min p50-mult))
-       :p90-eta-min (round-1dp (* base-min p90-mult))
-       :p95-eta-min (round-1dp (* base-min p95-mult))})))
+  "Computes last-mile ETA promises in minutes (rounded to 1 decimal place) from
+  `route-res` (`{:status :ok :duration-ms ...}`) and `policy` (loaded from
+  data/ext/promise-policy.json). Returns nil when `(:status route-res)` is not `:ok`.
+
+  2-arity multiplies `base-min = duration-ms / 60000.0` by `(:percentile policy)` in
+  `:multipliers` and returns `{:percentile :multiplier :base-route-min :eta-min
+  :p50-eta-min :p90-eta-min :p95-eta-min}`. Throws ex-info when `:percentile` is
+  missing from `:multipliers`; throws NullPointerException if `:p50`, `:p90`, or
+  `:p95` is missing from `:multipliers`.
+
+  3-arity applies `(city-promise-model policy city)` (`p90-raw = base-min * slope + buffer-min`)
+  and scales `:p50-eta-min`, `:p90-eta-min`, `:p95-eta-min`, and `:eta-min` consistently
+  from `p90-raw` via `(/ (get multipliers p) (get multipliers :p90))`, adding `:slope`,
+  `:buffer-min`, and `:model-source` (`:city-model` or `:control`)."
+  ([route-res {:keys [percentile multipliers]}]
+   (when (= :ok (:status route-res))
+     (let [base-min (/ (double (:duration-ms route-res)) 60000.0)
+           mult (double (or (get multipliers percentile)
+                            (throw (ex-info (str "Unknown ETA percentile: " percentile)
+                                            {:percentile percentile}))))
+           p50-mult (double (get multipliers :p50))
+           p90-mult (double (get multipliers :p90))
+           p95-mult (double (get multipliers :p95))]
+       {:percentile percentile
+        :multiplier mult
+        :base-route-min (round-1dp base-min)
+        :eta-min (round-1dp (* base-min mult))
+        :p50-eta-min (round-1dp (* base-min p50-mult))
+        :p90-eta-min (round-1dp (* base-min p90-mult))
+        :p95-eta-min (round-1dp (* base-min p95-mult))})))
+  ([route-res policy city]
+   (when-let [base-prom (compute-last-mile-promise route-res policy)]
+     (let [base-min (/ (double (:duration-ms route-res)) 60000.0)
+           {:keys [slope buffer-min source]} (city-promise-model policy city)
+           multipliers (:multipliers policy)
+           p90-mult (double (get multipliers :p90))
+           p90-raw (+ (* base-min (double slope)) (double buffer-min))
+           scale (fn [p] (round-1dp (* p90-raw (/ (double (get multipliers p)) p90-mult))))]
+       (assoc base-prom
+              :slope slope
+              :buffer-min buffer-min
+              :model-source source
+              :eta-min (scale (:percentile policy))
+              :p50-eta-min (scale :p50)
+              :p90-eta-min (scale :p90)
+              :p95-eta-min (scale :p95))))))
 
 (defn attach-last-mile-promise
-  "Attaches :last-mile-promise beside :promised-date on `quote-map`. Never modifies
-  :promised-date or any existing baseline quote field."
-  [quote-map route-res policy]
-  (assoc quote-map :last-mile-promise (compute-last-mile-promise route-res policy)))
+  "Returns `quote-map` with `:last-mile-promise` set to `(compute-last-mile-promise
+  route-res policy)` (or the 3-arity city-calibrated form when `city` is provided).
+
+  Preserves `:promised-date` and every key in `quote-map` other than `:last-mile-promise`
+  (which is overwritten with the computed map, or `nil` when `route-res` is not `:ok`)."
+  ([quote-map route-res policy]
+   (assoc quote-map :last-mile-promise (compute-last-mile-promise route-res policy)))
+  ([quote-map route-res policy city]
+   (assoc quote-map :last-mile-promise (compute-last-mile-promise route-res policy city))))
 
 (defn evaluate-sli
-  "Evaluates the last-mile Service Level Indicator (SLI: share of delivered parcels with
-  actual arrival <= promised ETA) over `trips` (maps of {:promised-min :actual-min})."
+  "Evaluates the last-mile Service Level Indicator (fraction of trips with
+  `actual-min <= promised-min`) over `trips` (collection of maps with `:promised-min`
+  and `:actual-min` in minutes).
+
+  Returns `{:total-trips :on-time-count :late-count :sli-on-time-rate :late-rate
+  :mean-promise-min :mean-actual-min :mean-slack-early-min :mean-late-min
+  :p90-late-min}`. Rates are unrounded ratios in `[0.0, 1.0]`; minute averages and
+  `:p90-late-min` are rounded to 1 decimal place. `:mean-slack-early-min` averages
+  `(promised-min - actual-min)` across on-time trips only; `:mean-late-min` and
+  `:p90-late-min` cover late trips only (`0.0` when none). Empty `trips` returns
+  zeroed counts and `0.0` metrics."
   [trips]
   (let [n (count trips)]
     (if (zero? n)
@@ -90,11 +170,32 @@
            :p90-late-min (round-1dp (percentile-sorted late-arr 0.90))})))))
 
 (defn evaluate-slo-and-sla
-  "Separates internal SLO error-budget tracking from customer-facing SLA breach credits."
+  "Extends `(evaluate-sli trips)` with internal SLO error-budget metrics and
+  customer-facing SLA breach-credit projections for a hub day.
+
+  Option map keys:
+  - `:hub-day-orders` long (default `1000`)
+  - `:slo-target`     ratio in `[0.0, 1.0]` (default `0.90`)
+  - `:sla-grace-min`  required double, minutes beyond `:promised-min` before an SLA
+                      breach counts (`actual-min > promised-min + sla-grace-min`)
+  - `:sla-credit-vnd` required long, VND credited per breached parcel
+
+  Throws ex-info when `:sla-grace-min` or `:sla-credit-vnd` is nil. Adds
+  `:hub-day-orders`, `:slo-target`, `:error-budget-parcels`, `:projected-late-parcels`,
+  `:budget-burn-ratio` (1 dp; `nil` when error budget is `0` with late deliveries so
+  JSON output stays finite without `NaN`/`Infinity`, or `0.0` when late count is `0`),
+  `:budget-status` (`:within-budget`, `:exceeded`, or `:exhausted-zero-budget`),
+  `:slo-met?`, `:sla-grace-min`, `:sla-credit-vnd`, `:sla-breach-rate`,
+  `:sla-breaches-per-1k` (unrounded per-1,000 breach rate independent of `:hub-day-orders`),
+  `:projected-sla-breaches`, and `:projected-sla-credit-vnd` (VND)."
   [trips {:keys [hub-day-orders slo-target sla-grace-min sla-credit-vnd]
-          :or {hub-day-orders 1000 slo-target 0.90 sla-grace-min 10.0 sla-credit-vnd 15000}}]
+          :or {hub-day-orders 1000 slo-target 0.90}}]
+  (when (or (nil? sla-grace-min) (nil? sla-credit-vnd))
+    (throw (ex-info "evaluate-slo-and-sla requires :sla-grace-min and :sla-credit-vnd from promise-policy"
+                    {:sla-grace-min sla-grace-min :sla-credit-vnd sla-credit-vnd})))
   (let [sli (evaluate-sli trips)
         n (long (:total-trips sli))
+        late-count (long (:late-count sli))
         grace (double sla-grace-min)
         breaches (if (zero? n)
                    0
@@ -105,24 +206,37 @@
                            0
                            trips))
         sla-breach-rate (if (pos? n) (/ (double breaches) (double n)) 0.0)
+        sla-breaches-per-1k (* 1000.0 sla-breach-rate)
         budget (Math/round (* (double hub-day-orders) (- 1.0 (double slo-target))))
         proj-late (Math/round (* (double hub-day-orders) (double (:late-rate sli))))
-        proj-sla (Math/round (* (double hub-day-orders) sla-breach-rate))]
+        proj-sla (Math/round (* (double hub-day-orders) sla-breach-rate))
+        [burn-ratio budget-status]
+        (cond
+          (pos? budget)
+          [(round-1dp (/ (double proj-late) (double budget)))
+           (if (> proj-late budget) :exceeded :within-budget)]
+
+          (pos? late-count)
+          [nil :exhausted-zero-budget]
+
+          :else
+          [0.0 :within-budget])]
     (assoc sli
            :hub-day-orders (long hub-day-orders)
            :slo-target (double slo-target)
            :error-budget-parcels budget
            :projected-late-parcels proj-late
-           :budget-burn-ratio (if (pos? budget)
-                                (round-1dp (/ (double proj-late) (double budget)))
-                                0.0)
+           :budget-burn-ratio burn-ratio
+           :budget-status budget-status
            :slo-met? (>= (double (:sli-on-time-rate sli)) (double slo-target))
            :sla-grace-min grace
            :sla-credit-vnd (long sla-credit-vnd)
            :sla-breach-rate sla-breach-rate
+           :sla-breaches-per-1k sla-breaches-per-1k
            :projected-sla-breaches proj-sla
            :projected-sla-credit-vnd (* proj-sla (long sla-credit-vnd)))))
 
+;; Inverse-CDF draw over `weights`; assumes weights sum to 1.0 and returns the final regime on overflow.
 (defn- pick-mixed-regime [^Random rng weights]
   (let [u (.nextDouble rng)]
     (loop [rem weights acc 0.0]
@@ -132,6 +246,7 @@
           reg
           (recur (next rem) next-acc))))))
 
+;; Log-normal shock plus additive delay (minutes), floored at `base-min` so delivery cannot outpace base route time.
 (defn- sample-actual-min ^double [^Random rng ^double base-min regimes regime-kw]
   (let [{:keys [median-mult sigma add-min]} (get regimes regime-kw)
         z (.nextGaussian rng)
@@ -139,8 +254,21 @@
     (max base-min (+ (* base-min mult) (double add-min)))))
 
 (defn simulate-regime-trips
-  "Generates `n-trips` deterministic synthetic last-mile trips from `base-route-mins`
-  using `policy` loaded from data/ext/promise-policy.json."
+  "Returns a vector of `n-trips` (default `2000`) synthetic last-mile trip maps
+  (`{:base-min :regime :promised-min :actual-min}`, minutes) drawn deterministically
+  from `base-route-mins` (non-empty collection of base durations in minutes) using
+  `policy` and a local `java.util.Random` seeded with `seed` (default `42`).
+
+  Option map keys:
+  - `:regime`     `:mixed-hub-day` (default, draws from `:mixed-hub-day-weights`) or a
+                  regime keyword present in `(:regimes policy)`
+  - `:n-trips`    long count of trips to generate (default `2000`)
+  - `:seed`       long PRNG seed (default `42`)
+  - `:percentile` keyword in `(:multipliers policy)` (defaults to `(:percentile policy)`)
+
+  Caller obligation: pass a non-empty `base-route-mins` collection (empty throws
+  IllegalArgumentException from `Random/nextInt`), a valid `:regime`, and a
+  `:percentile` present in `(:multipliers policy)`."
   [policy base-route-mins {:keys [regime n-trips seed percentile]
                            :or {regime :mixed-hub-day
                                 n-trips 2000
@@ -164,9 +292,14 @@
           :actual-min actual})))))
 
 (defn fit-promise-model
-  "Calibrates a linear+buffer ETA promise model `promised = base * slope + buffer-min`
-  for `target-percentile` on `train-trips` ({:base-min :actual-min}) using `slope` from
-  data/ext/promise-policy.json."
+  "Calibrates a linear+buffer promise model (`promised-min = base-min * slope + buffer-min`)
+  for `target-percentile` (ratio in `[0.0, 1.0]`) and fixed `slope` over `train-trips`
+  (maps with `:base-min` and `:actual-min` in minutes).
+
+  Takes the `target-percentile` empirical quantile of residuals
+  `actual-min - slope * base-min`, clamps at `0.0`, and rounds to 1 decimal place.
+  Returns `{:target-percentile double :slope double :buffer-min double}`. Empty
+  `train-trips` yields `:buffer-min 0.0`."
   [train-trips target-percentile slope]
   (let [s (double slope)
         n (count train-trips)
@@ -182,7 +315,8 @@
      :buffer-min (round-1dp (max 0.0 (percentile-sorted residuals (double target-percentile))))}))
 
 (defn apply-promise-model
-  "Re-quotes each trip in `trips` using a calibrated `{:slope :buffer-min}` model."
+  "Eagerly returns a vector of `trips` with each trip's `:promised-min` replaced by
+  `(+ (* slope (:base-min trip)) buffer-min)` in unrounded minutes."
   [trips {:keys [slope buffer-min]}]
   (let [s (double slope)
         b (double buffer-min)]
@@ -191,8 +325,9 @@
           trips)))
 
 (defn- summarize-samples
-  "Computes mean, sample SD, standard error (SE = sd / sqrt(n)), and 95% confidence
-  interval [mean - 2*SE, mean + 2*SE] over numeric `xs`."
+  "Returns `{:mean :sd :se :ci95-low :ci95-high}` over numeric `xs` using Bessel-corrected
+  sample SD (`n - 1` when `n > 1`, else `0.0`), `SE = sd / sqrt(n)`, and normal-approx
+  95% CI `[mean - 2*SE, mean + 2*SE]`. Empty `xs` returns all `0.0`."
   [xs]
   (let [n (count xs)]
     (if (zero? n)
@@ -212,9 +347,16 @@
          :ci95-high (+ mean (* 2.0 se))}))))
 
 (defn evaluate-multi-seed
-  "Evaluates `model` ({:slope :buffer-min}) across multiple independent random `:seeds`
-  and reports mean, SE, and 95% CI ([mean - 2*SE, mean + 2*SE]) for business and
-  guardrail metrics."
+  "Evaluates `model` (`{:slope :buffer-min}`) over independent synthetic runs for each
+  seed in `:seeds` (default `[42..51]`, `:n-trips-per-seed 10000`, `:regime
+  :mixed-hub-day`, `:hub-day-orders 1000`, `:slo-target 0.90`) against `policy` and
+  non-empty `base-route-mins` (minutes).
+
+  Reads `:sla {:grace-min :credit-vnd}` from `policy` and returns `{:seed-count
+  :n-trips-per-seed :regime :model}` plus `{:mean :sd :se :ci95-low :ci95-high}`
+  summaries (`mean +/- 2*SE`) for `:sli-on-time-rate`, `:late-rate`,
+  `:mean-promise-min`, `:mean-slack-early-min`, `:p90-late-min`,
+  `:projected-sla-breaches`, and `:projected-sla-credit-vnd`."
   [policy base-route-mins model {:keys [seeds n-trips-per-seed regime hub-day-orders slo-target]
                                  :or {seeds [42 43 44 45 46 47 48 49 50 51]
                                       n-trips-per-seed 10000
@@ -245,9 +387,21 @@
      :projected-sla-credit-vnd (summarize-samples (map :projected-sla-credit-vnd runs))}))
 
 (defn tune-promise-joint
-  "Jointly tunes `(slope, buffer-min)` across a 2D response-surface grid on `:train-seeds`
-  using satisficing guardrails (`min-sli` and `max-sla-breaches-per-1k`) while minimizing
-  the primary business metric (`mean-promise-min`)."
+  "Searches a 2D `(slope, buffer-min)` grid on pooled `:mixed-hub-day` training trips
+  from `policy` and non-empty `base-route-mins` (minutes), minimizing
+  `:train-mean-promise-min` (tie-breaking on `:train-mean-slack-early-min`, then
+  `:train-p90-late-min`) subject to `:min-sli` (default `0.90`) and
+  `:max-sla-breaches-per-1k` (default `1`, compared against the unrounded
+  `:sla-breaches-per-1k` rate, so the limit does not depend on `:hub-day-orders`).
+
+  For each slope in `:slopes` (default `[1.00 1.15 .. 2.20]`), fits a baseline buffer
+  at `:target-percentile` (default `0.90`) across `:train-seeds` (default `[101..105]`,
+  `4000` trips/seed) and tests buffer offsets `[-0.3 0.0 +0.3]` minutes (clamped >= `0.0`,
+  rounded to 1 dp).
+
+  Returns `{:best-model :best-train :feasible-count :candidates}`. When `:feasible-count`
+  is `0`, falls back to ranking all candidates by the same objective, so callers must
+  check `:feasible-count` to detect an infeasible search."
   [policy base-route-mins {:keys [slopes target-percentile min-sli max-sla-breaches-per-1k
                                   train-seeds n-trips-per-seed hub-day-orders]
                            :or {slopes [1.00 1.15 1.30 1.45 1.60 1.75 1.90 2.05 2.20]
@@ -278,15 +432,17 @@
                                                :slo-target min-sli
                                                :sla-grace-min sla-grace
                                                :sla-credit-vnd sla-credit})
+                     breaches-per-1k (double (:sla-breaches-per-1k ev))
                      feasible? (and (>= (double (:sli-on-time-rate ev)) (double min-sli))
-                                    (<= (long (:projected-sla-breaches ev)) (long max-sla-breaches-per-1k)))]]
+                                    (<= breaches-per-1k (double max-sla-breaches-per-1k)))]]
            {:model m
             :feasible? feasible?
             :train-sli (:sli-on-time-rate ev)
             :train-mean-promise-min (:mean-promise-min ev)
             :train-mean-slack-early-min (:mean-slack-early-min ev)
             :train-p90-late-min (:p90-late-min ev)
-            :train-sla-breaches (:projected-sla-breaches ev)}))
+            :train-sla-breaches (:projected-sla-breaches ev)
+            :train-sla-breaches-per-1k breaches-per-1k}))
         feasible (filter :feasible? candidates)
         best (first (sort-by (juxt :train-mean-promise-min :train-mean-slack-early-min :train-p90-late-min)
                              (if (seq feasible) feasible candidates)))]

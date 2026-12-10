@@ -1,12 +1,18 @@
 (ns last-minute.coding-challenge-4.ext-vehicle-fit-and-routing-test
   "Tests for the pure Clojure routing extension slices: dated vehicle-fit gate,
   ward-to-point bridge, route cache, and percentile last-mile promise, all loaded from data/ext/."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
+            [jsonista.core :as json]
+            [last-minute.coding-challenge-4.core.temporal :as temporal]
             [last-minute.coding-challenge-4.ext.data :as ext-data]
             [last-minute.coding-challenge-4.ext.routing-address :as raddr]
             [last-minute.coding-challenge-4.ext.routing-cache :as rcache]
             [last-minute.coding-challenge-4.ext.routing-promise :as rprom]
-            [last-minute.coding-challenge-4.ext.vehicle-fit :as vf]))
+            [last-minute.coding-challenge-4.ext.vehicle-fit :as vf])
+  (:import [java.io File]
+           [java.nio.file Files]
+           [java.nio.file.attribute FileAttribute]))
 
 (def ^:private loaded-ext (ext-data/load-ext-data "data/ext"))
 (def ^:private board-2026 (ext-data/vehicle-fit-board-on loaded-ext "2026-07-05"))
@@ -208,7 +214,31 @@
       (let [out (rprom/attach-last-mile-promise base-quote route-res (assoc promise-policy :percentile :p50))]
         (is (= "2026-07-05" (:promised-date out)))
         (is (= :p50 (get-in out [:last-mile-promise :percentile])))
-        (is (= 14.7 (get-in out [:last-mile-promise :eta-min])))))))
+        (is (= 14.7 (get-in out [:last-mile-promise :eta-min])))))
+
+    (testing "per-city tuned model lookup uses city_models and falls back to control"
+      (is (= {:slope 2.2 :buffer-min 7.0 :source :city-model}
+             (rprom/city-promise-model promise-policy "Hà Nội")))
+      (is (= {:slope 2.2 :buffer-min 7.0 :source :city-model}
+             (rprom/city-promise-model promise-policy "TP. Hà Nội")))
+      (is (= {:slope 2.05 :buffer-min 8.1 :source :city-model}
+             (rprom/city-promise-model promise-policy "Hồ Chí Minh")))
+      (is (= {:slope 1.45 :buffer-min 11.2 :source :control}
+             (rprom/city-promise-model promise-policy "Đà Nẵng")))
+      (is (= {:slope 1.45 :buffer-min 11.2 :source :control}
+             (rprom/city-promise-model promise-policy nil))))
+
+    (testing "city-aware last-mile promise applies city slope+buffer or control fallback beside promised-date"
+      (let [hn (rprom/attach-last-mile-promise base-quote route-res promise-policy "Hà Nội")
+            hcmc (rprom/attach-last-mile-promise base-quote route-res promise-policy "Hồ Chí Minh")
+            other (rprom/attach-last-mile-promise base-quote route-res promise-policy "Đà Nẵng")]
+        (is (= "2026-07-05" (:promised-date hn)))
+        (is (= 29.0 (get-in hn [:last-mile-promise :eta-min])))
+        (is (= :city-model (get-in hn [:last-mile-promise :model-source])))
+        (is (= 28.6 (get-in hcmc [:last-mile-promise :eta-min])))
+        (is (= :city-model (get-in hcmc [:last-mile-promise :model-source])))
+        (is (= 25.7 (get-in other [:last-mile-promise :eta-min])))
+        (is (= :control (get-in other [:last-mile-promise :model-source])))))))
 
 (deftest sli-slo-and-sla-evaluation-and-regime-sensitivity
   (testing "SLI computes on-time rate, late rate, slack, and error budget burn accurately"
@@ -288,4 +318,93 @@
       (is (>= (get-in ci [:sli-on-time-rate :mean]) 0.88))
       (is (>= (get-in ci [:sli-on-time-rate :ci95-high]) (get-in ci [:sli-on-time-rate :ci95-low])))
       (is (>= (get-in ci [:mean-promise-min :se]) 0.0))
-      (is (= 5 (:seed-count ci))))))
+      (is (= 5 (:seed-count ci)))))
+
+  (testing "evaluate-slo-and-sla fails loudly when SLA policy fields are omitted"
+    (let [incomplete-opts (into {} [[:hub-day-orders 1000] [:slo-target 0.90]])]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"requires :sla-grace-min and :sla-credit-vnd"
+                            (rprom/evaluate-slo-and-sla [{:promised-min 20.0 :actual-min 15.0}]
+                                                        incomplete-opts))))))
+
+(deftest data-driven-invariant-modifying-json-changes-decisions-without-code-edits
+  (let [tmp-dir (.toFile (Files/createTempDirectory "cc4-data-driven-test" (make-array FileAttribute 0)))
+        mapper (json/object-mapper {:decode-key-fn false})]
+    (try
+      (testing "modifying promise-policy.json in a temp dir changes computed city promise with zero code edits"
+        (let [orig-raw (json/read-value (slurp (io/file "data/ext/promise-policy.json") :encoding "UTF-8") mapper)
+              edited-raw (assoc-in orig-raw ["city_models" "Hà Nội"] {"slope" 3.0 "buffer_min" 2.0})
+              _ (spit (io/file tmp-dir "promise-policy.json") (json/write-value-as-string edited-raw))
+              reloaded (ext-data/load-promise-policy tmp-dir)
+              route-res {:status :ok :distance-m 3100.0 :duration-ms 600000}
+              before-eta (:eta-min (rprom/compute-last-mile-promise route-res promise-policy "Hà Nội"))
+              after-eta (:eta-min (rprom/compute-last-mile-promise route-res reloaded "Hà Nội"))]
+          (is (= 29.0 before-eta))
+          (is (= 32.0 after-eta))
+          (is (not= before-eta after-eta))))
+
+      (testing "modifying vehicle-fit-boards.json in a temp dir changes vehicle assignment with zero code edits"
+        (let [orig-boards (json/read-value (slurp (io/file "data/ext/vehicle-fit-boards.json") :encoding "UTF-8") mapper)
+              edited-boards (mapv #(assoc-in % ["vehicles" "motorbike" "max_chargeable_g"] 3000) orig-boards)
+              _ (spit (io/file tmp-dir "vehicle-fit-boards.json") (json/write-value-as-string edited-boards))
+              reloaded-boards (ext-data/load-vehicle-fit-boards tmp-dir)
+              edited-board-2026 (temporal/board-on-or-before reloaded-boards (temporal/parse-date "2026-07-05"))
+              parcel {:city "Hà Nội"
+                      :chargeable-weight-g 5000
+                      :actual-weight-g 4000
+                      :dimensions {:length-cm 30 :width-cm 25 :height-cm 20}
+                      :road-access :main
+                      :departure-hour-min [11 0]
+                      :in-ban-zone? false
+                      :linehaul-km 5}
+              before-dec (vf/decide-vehicle board-2026 parcel)
+              after-dec (vf/decide-vehicle edited-board-2026 parcel)]
+          (is (= :vehicle/motorbike (:vehicle before-dec)))
+          (is (= :vehicle/truck (:vehicle after-dec)))))
+      (finally
+        (doseq [^File f (reverse (file-seq tmp-dir))]
+          (.delete f))))))
+
+(deftest promise-consumer-defects-regression
+  (testing "tune-promise-joint feasibility uses per-1,000 breach rate independent of :hub-day-orders"
+    (let [base-mins [4.0 6.0 8.0]
+          common {:slopes [1.45 2.05]
+                  :target-percentile 0.90
+                  :min-sli 0.90
+                  :max-sla-breaches-per-1k 1
+                  :train-seeds [101]
+                  :n-trips-per-seed 200}
+          r-small (rprom/tune-promise-joint promise-policy base-mins (assoc common :hub-day-orders 100))
+          r-large (rprom/tune-promise-joint promise-policy base-mins (assoc common :hub-day-orders 10000))]
+      (is (= (:feasible-count r-small) (:feasible-count r-large)))
+      (is (= (mapv :feasible? (:candidates r-small))
+             (mapv :feasible? (:candidates r-large))))
+      (is (= (:best-model r-small) (:best-model r-large)))
+      (is (every? #(number? (:train-sla-breaches-per-1k %)) (:candidates r-small)))))
+
+  (testing "evaluate-slo-and-sla reports zero-budget breach honestly with JSON-safe nil ratio and explicit status"
+    (let [late-trips [{:promised-min 10.0 :actual-min 9.0}
+                      {:promised-min 10.0 :actual-min 15.0}]
+          on-time-trips [{:promised-min 10.0 :actual-min 9.0}
+                         {:promised-min 10.0 :actual-min 10.0}]
+          opts {:hub-day-orders 1000 :slo-target 1.0 :sla-grace-min 10.0 :sla-credit-vnd 15000}
+          res-breach (rprom/evaluate-slo-and-sla late-trips opts)
+          res-clean (rprom/evaluate-slo-and-sla on-time-trips opts)]
+      (is (= 0 (:error-budget-parcels res-breach)))
+      (is (nil? (:budget-burn-ratio res-breach)))
+      (is (= :exhausted-zero-budget (:budget-status res-breach)))
+      (is (false? (:slo-met? res-breach)))
+      (is (string? (json/write-value-as-string res-breach)))
+      (is (= 0.0 (:budget-burn-ratio res-clean)))
+      (is (= :within-budget (:budget-status res-clean)))
+      (is (true? (:slo-met? res-clean)))))
+
+  (testing "compute-last-mile-promise 3-arity aligns :p50-eta-min, :p90-eta-min, :p95-eta-min, and :eta-min under city calibration"
+    (let [route-res {:status :ok :duration-ms 360000}
+          p-p90 (rprom/compute-last-mile-promise route-res promise-policy "Hà Nội")
+          p-p50 (rprom/compute-last-mile-promise route-res (assoc promise-policy :percentile :p50) "Hà Nội")
+          p-p95 (rprom/compute-last-mile-promise route-res (assoc promise-policy :percentile :p95) "Hà Nội")]
+      (is (= 20.2 (:eta-min p-p90)))
+      (is (= (:eta-min p-p90) (:p90-eta-min p-p90)))
+      (is (< (:p50-eta-min p-p90) (:p90-eta-min p-p90) (:p95-eta-min p-p90)))
+      (is (= (:eta-min p-p50) (:p50-eta-min p-p50)))
+      (is (= (:eta-min p-p95) (:p95-eta-min p-p95))))))

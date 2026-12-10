@@ -1,9 +1,16 @@
 (ns last-minute.coding-challenge-4.ext.address-nlp-python
-  "Optional Python Vietnamese NLP fallback via libpython-clj (underthesea + rapidfuzz).
-  Isolated behind the :ext-address-nlp deps.edn alias so the judged uberjar never includes
-  libpython-clj or Python. Deterministic gazetteer (ext.address-nlp) always runs first;
-  this namespace runs only when deterministic confidence falls below threshold.
-  Contains no hardcoded city names and never logs house numbers or phone numbers."
+  "Optional Python Vietnamese NLP fallback (`underthesea` word tokenization + `rapidfuzz`
+  fuzzy matching) via `libpython-clj2`, plus an evaluation benchmark CLI.
+
+  Boundaries: isolated behind the `:ext-address-nlp` alias in `deps.edn` so the judged
+  uberjar never bundles `libpython-clj` or Python. Leaves deterministic gazetteer loading,
+  exact/ASCII parsing, and PII redaction to `ext.address-nlp`. Contains no hardcoded city
+  names and never prints raw house or phone numbers.
+
+  Actions: every public function performs side effects (`init-python!` mutates process-global
+  Python runtime state; `parse-python-fallback`, `parse-hybrid`, and `evaluate-dataset`
+  initialize Python on demand; `evaluate-dataset` reads JSON from disk; `-main` prints to
+  stdout and exits the JVM)."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [jsonista.core :as json]
@@ -23,8 +30,12 @@
   #"(?i)^(?:phường|phuong|xã|xa|thị trấn|thi tran|p|x|tt)(?:\.\s*|\s+|(?=\d))")
 
 (defn init-python!
-  "Initializes libpython-clj once against the pinned virtualenv (.venv-address-nlp/bin/python
-  or CC4_PYTHON_EXE) and imports underthesea and rapidfuzz."
+  "Initializes `libpython-clj2` once against `CC4_PYTHON_EXE` (or
+  `\".venv-address-nlp/bin/python\"` relative to the working directory), imports
+  `underthesea`, `rapidfuzz.process`, and `rapidfuzz.fuzz`, caches the module handles in
+  `py-state`, and returns `{:underthesea :rf-process :rf-fuzz}`. Throws `ex-info` with
+  `:python-executable` when the interpreter is missing. Not synchronized for concurrent
+  cold-start calls; initialize once before parallel use."
   []
   (or @py-state
       (let [exe (or (System/getenv "CC4_PYTHON_EXE")
@@ -101,8 +112,13 @@
          spans))))
 
 (defn parse-python-fallback
-  "Uses underthesea word_tokenize + rapidfuzz fuzzy matching over the gazetteer to recover
-  low-confidence addresses (typos, unpunctuated alley lines, reversed order)."
+  "Parses `raw` using `underthesea` word tokenization and `rapidfuzz` ratio matching over
+  `gaz` (from `ext.address-nlp/load-gazetteer`) at confidence `threshold` (default `0.85`).
+  Calls `init-python!` on demand. Returns the same result map shape as
+  `ext.address-nlp/parse-deterministic`, with `:method :python-underthesea-fallback` and
+  `:reason` in `#{:py-unknown-province :py-recovered-3level :py-recovered-2level :py-partial}`.
+  Fuzzy (`:rapidfuzz`) component scores are capped at `0.84` so fuzzy-only recoveries fail
+  closed to `:route :fallback` at the default `0.85` threshold."
   ([gaz raw] (parse-python-fallback gaz raw 0.85))
   ([gaz raw threshold]
    (let [py-env (init-python!)
@@ -138,7 +154,7 @@
                               (vec (concat ward-prefixed-spans rem-spans))
                               (vec (remove #(= % (:span dist-m)) rem-spans)))
              ward-m (find-best-in-spans py-env w-search-spans w-exact w-ascii nil 80.0)
-             ;; Confidence: exact/alias stays high; fuzzy recovery capped at 0.84 unless >= 92 ratio
+             ;; Exact and alias matches keep full score; rapidfuzz matches cap at 0.84 (below default 0.85 auto threshold).
              score->conf (fn [{:keys [score how]}]
                            (let [sc (/ (double score) 100.0)]
                              (if (= :rapidfuzz how)
@@ -169,8 +185,9 @@
           :redacted-preview redacted})))))
 
 (defn parse-hybrid
-  "Runs the deterministic gazetteer first; invokes the Python underthesea + rapidfuzz
-  fallback only when the deterministic path routes to :fallback."
+  "Runs `ext.address-nlp/parse-deterministic` on `gaz` and `raw` at `threshold` (default
+  `0.85`). Returns the deterministic result when `:route` is `:auto`; otherwise delegates
+  to `parse-python-fallback` (initializing Python on demand)."
   ([gaz raw] (parse-hybrid gaz raw 0.85))
   ([gaz raw threshold]
    (let [det (anlp/parse-deterministic gaz raw threshold)]
@@ -184,8 +201,12 @@
        (= (:ward pred-addr) (:ward gold))))
 
 (defn evaluate-dataset
-  "Evaluates deterministic-only vs hybrid (deterministic + libpython-clj underthesea fallback)
-  on `eval-path` JSON at confidence `threshold`."
+  "Reads labelled cases from `eval-path` (UTF-8 JSON array of `{:raw :gold :bucket}`, must
+  be non-empty), evaluates deterministic-only vs `parse-hybrid` on `gaz` at `threshold`,
+  and runs in-process throughput loops (500 deterministic passes, 20 hybrid passes). Calls
+  `init-python!` eagerly before evaluation. Returns `{:total :threshold :deterministic
+  :hybrid :full-accuracy :auto-precision :python-calls :python-recovered :det-addr-per-s
+  :det-us-per-addr :hyb-addr-per-s :hyb-us-per-addr :rows}`."
   [gaz eval-path threshold]
   (init-python!)
   (let [cases (json/read-value (slurp (io/file eval-path) :encoding "UTF-8") read-mapper)
@@ -244,8 +265,10 @@
      :rows hyb-results}))
 
 (defn -main
-  "Runs the 42-case Vietnamese address normalisation evaluation (deterministic gazetteer +
-  libpython-clj underthesea/rapidfuzz fallback). Never logs house numbers or phone numbers."
+  "CLI entrypoint: loads the gazetteer from `\"../data\"` and `\"data/ext\"`, evaluates
+  `\"data/ext/address-eval-set.json\"` at threshold `0.85`, prints PII-redacted per-case
+  results, accuracy summary, and throughput to stdout, shuts down agent pools, and exits
+  with status 0. Ignores `_args`."
   [& _args]
   (try
     (let [gaz (anlp/load-gazetteer "../data" "data/ext")

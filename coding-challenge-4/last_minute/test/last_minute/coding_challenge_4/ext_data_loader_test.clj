@@ -40,12 +40,28 @@
     (testing "promise-policy.json and capacity-hold-policy.json load validated policies"
       (is (= :p90 (get-in loaded [:promise-policy :percentile])))
       (is (= 1.45 (get-in loaded [:promise-policy :calibration-slope])))
+      (is (= {:slope 1.45 :buffer-min 11.2} (get-in loaded [:promise-policy :control])))
+      (is (= {:slope 2.2 :buffer-min 7.0} (get-in loaded [:promise-policy :city-models "hà nội"])))
+      (is (= {:slope 2.05 :buffer-min 8.1} (get-in loaded [:promise-policy :city-models "hồ chí minh"])))
       (is (= 900 (get-in loaded [:capacity-hold-policy :hold-duration-s]))))))
 
 (deftest load-ext-data-fails-loudly-on-schema-violation
   (testing "invalid capacity-hold policy throws ex-info from Malli validation"
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Invalid capacity-hold-policy"
-                          (ext-data/validate-capacity-hold-policy {:hold_duration_s -5})))))
+                          (ext-data/validate-capacity-hold-policy {:hold_duration_s -5}))))
+  (testing "invalid promise-policy (missing control or city_models, or invalid numbers) throws ex-info"
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Invalid promise-policy"
+                          (ext-data/validate-promise-policy {:default_percentile "p90"})))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Invalid promise-policy"
+                          (ext-data/validate-promise-policy
+                           {:default_percentile "p90"
+                            :calibration_slope 1.45
+                            :control {:slope -1.0 :buffer_min 5.0}
+                            :city_models {}
+                            :multipliers {:p90 2.04}
+                            :sla {:grace_min 10.0 :credit_vnd 15000}
+                            :regimes {:normal {:median_mult 1.28 :sigma 0.18 :add_min 2.0}}
+                            :mixed_hub_day_weights [["normal" 1.0]]})))))
 
 (deftest extension-source-code-contains-no-hardcoded-city-names
   (let [ext-dir (io/file "src/last_minute/coding_challenge_4/ext")

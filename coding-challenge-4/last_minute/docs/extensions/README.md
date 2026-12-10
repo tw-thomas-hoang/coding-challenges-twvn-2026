@@ -1,6 +1,20 @@
 # Future business extensions (post-submission guide)
 
-> **Post-baseline scope.** Every document in this folder explores a business extension beyond the judged `./run.sh` stdin/stdout baseline. The baseline engine (`core.*`, `shell.*`, and `./run.sh`) stays isolated from extension code. After the baseline cleared all acceptance criteria, the team approved an isolated post-baseline demo for [capacity holds](capacity-hold.md) under `src/last_minute/coding_challenge_4/ext/` (with tests in `test/last_minute/coding_challenge_4/ext_capacity_hold_and_http_test.clj`), invoked only via `mise exec -- bb ext:demo` or `mise exec -- bb ext:serve 8080`. The other seven documents remain unbuilt proposals.
+> **Post-baseline scope.** Every document in this folder explores a business extension beyond the judged `./run.sh` stdin/stdout baseline. The baseline engine (`core.*`, `shell.*`, and `./run.sh`) stays isolated from extension code. Five extensions are implemented behind `mise exec -- bb ext:story-demo` (messy address normalisation, dual-city geography and truck bans, minimal 2-vehicle fit, calibrated `p90` delivery promises, and Jetty 12 capacity holds). Every other proposal below stays cut as a **Documented design/future proposal** to keep complexity proportional to the brief.
+
+## What is built vs cut (and what each cut retires)
+
+| Extension | Status | What cutting or scoping retires |
+| --- | --- | --- |
+| [Vietnamese address parsing](address-nlp.md) | Built (`ext.address-nlp`, `bb test:address`) | Paid commercial address APIs and hosted LLMs |
+| [Real geography and truck bans](geography.md) | Built (`ext.routing-graphhopper`, `bb test:routing`) | Commercial map APIs and hardcoded city polygons |
+| [Vehicle fit](vehicle-fit.md) (motorbike + truck only) | Built (`ext.vehicle-fit`) | Third `van` tier and unverified core hub-slot coupling |
+| [Promise accuracy](promise-accuracy.md) (per-city `p90` calibration) | Built (`ext.routing-promise`) | Uncalibrated single-multiplier ETAs on short urban legs |
+| [Capacity holds](capacity-hold.md) (Ring/reitit/Muuntaja on Jetty 12) | Built (`ext.capacity-hold`, `ext.http-ring`, `bb test:http`) | Legacy JDK `HttpServer` (10/18 contract pass, client hangs on `AssertionError`, OOM on unbounded bodies) |
+| [Split linehaul and last mile](split-linehaul-last-mile.md) | Documented design/future proposal | Multi-leg destination-hub capacity accounting that breaks the single-hub pickup model |
+| [Price-lock window](price-lock-window.md) | Documented design/future proposal | Edge signing secrets, key rotation, and coupled price+capacity locks |
+| [Pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) | Documented design/future proposal | Timezone and holiday-calendar coupling inside `core.dispatch` |
+| [Late fuel-board correction](late-board-correction.md) | Documented design/future proposal | Bitemporal `(effective_from, published_at)` indexing and credit/debit note workflows |
 
 ## What the submitted engine promises, and where it stops
 
