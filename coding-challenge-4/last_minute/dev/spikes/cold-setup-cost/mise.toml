@@ -1,0 +1,4 @@
+[tools]
+java = "openjdk-21"
+clojure = "1.12"
+clj-kondo = "latest"
