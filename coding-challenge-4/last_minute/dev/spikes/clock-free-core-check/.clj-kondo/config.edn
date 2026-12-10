@@ -1,0 +1,17 @@
+{:ns-groups [{:pattern "^delivery\\.core\\..*" :name delivery-core}]
+ :config-in-ns
+ {delivery-core
+  {:hooks
+   {:analyze-call {java.time.LocalDate/now hooks.purity/forbid-clock
+                   java.time.Instant/now hooks.purity/forbid-clock
+                   java.lang.System/currentTimeMillis hooks.purity/forbid-clock
+                   java.lang.System/nanoTime hooks.purity/forbid-clock}}
+   :linters
+   {:delivery/impure-clock {:level :error}
+    :discouraged-var
+    {clojure.core/slurp {:message "Core namespaces must stay pure (no file I/O)." :level :error}
+     clojure.core/spit {:message "Core namespaces must stay pure (no file I/O)." :level :error}
+     clojure.core/println {:message "Core namespaces must never write to stdout." :level :error}
+     clojure.core/prn {:message "Core namespaces must never write to stdout." :level :error}}
+    :discouraged-namespace
+    {clojure.java.io {:message "Core namespaces must not import clojure.java.io; push I/O to the shell." :level :error}}}}}}
