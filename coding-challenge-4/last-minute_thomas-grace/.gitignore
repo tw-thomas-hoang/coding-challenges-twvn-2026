@@ -1,0 +1,17 @@
+# Isolated runtime & tool caches (ADR 0001)
+.mise/
+.cpcache/
+target/
+
+# Editor & REPL leftovers (ADR 0002)
+.idea/
+*.iml
+.nrepl-port
+.clj-kondo/.cache/
+.clerk/
+.calva/
+
+# Local profiling & OS noise
+*.jfr
+*.log
+.DS_Store
