@@ -1,0 +1,76 @@
+# Working with AI
+
+*Living document, not sealed. Add new dated entries as the team finishes open items or runs demo-day changes.*
+
+## Summary (2026-12-10)
+
+Thomas led the rebuild through one coordinator assistant (`omp`) that turned his requests into scoped briefs and dispatched worker agents in separate terminal tabs (`herdr`). Every agent owned named files, never committed, and handed its work back to automated checks and outside reviewers from a different vendor's model. Thomas made every product, policy, and taste decision. Repo-level rules live in [`AGENTS.md`](../AGENTS.md), and scrubbed copies of the saved task briefs live in [docs/ai-briefs/](ai-briefs/README.md).
+
+## Setup and ownership (2026-12-10)
+
+Two agents never edited the same file at once. When a review found a defect in another agent's area, the coordinator forwarded the finding to the file owner instead of letting the reviewer patch across boundaries.
+
+```mermaid
+flowchart LR
+  thomas["Thomas (product, policy, taste)"] -->|"request or review"| coord["Coordinator (omp)"]
+  coord -->|"scoped brief in herdr tab"| workers["Worker agents (agy, different vendor's model)"]
+  workers -->|"edits owned files only"| checks["Checks (Babashka, clj-kondo, tests, Python oracle)"]
+  workers -->|"read-only review"| outside["Outside readers (different vendor's model)"]
+  outside -->|"findings to file owner"| coord
+  checks -->|"exit 0"| coord
+  coord -->|"commits verified slices"| repo["Git history (no backdating)"]
+```
+
+Not shown: book lookups in NotebookLM (one book per query) and Grace's separate workflow (listed under Still to add).
+
+| Role | Tooling | Files or scope owned | What the role produced |
+| --- | --- | --- | --- |
+| Coordinator | `omp`, `herdr` | Brief dispatch, transcript checks, Git commits after checks pass | Scoped briefs, commit slices, check runs |
+| Researcher and prototyper | `agy` | `$TMPDIR` spikes, `docs/extensions/`, `dev/spikes/rule-representation/` | Concurrency and DuckDB timings, carrier market research, extension prototypes |
+| ADR and docs writer | `agy` | `docs/drivers.md`, `docs/decisions/`, `docs/experiments/` | Drivers, ADRs `0001`–`0009`, experiment records, Clojure book grounding |
+| Adversarial reviewer | A different vendor's model | Read-only across `docs/decisions/` and linked experiments | 150 editorial and evidence findings, including 4 blockers |
+| ADR fixer | A different vendor's model | `docs/decisions/`, `docs/drivers.md`, targeted experiment fixes | Resolved all 150 findings, checked citations against book passages, ran pipe-flush experiment |
+| Builder | `agy` | `src/`, `test/`, `scripts/`, `bb.edn`, `README.md`, `AGENTS.md`, `GLOSSARY.md` | Babashka checks, test-first engine rebuild (`S0`–`S8`), capacity-hold HTTP demo |
+| Cold reader | A different vendor's model | Read-only across `last_minute/` | Senior-Java mental map, 18 doc findings, comment and docstring review |
+| Book research | NotebookLM | Read-only, one book per query | Grounded pointers into eight engineering books, kept at `chapter not verified` until passages are read |
+
+The eight books queried in NotebookLM were *Clojure Applied*, *The Joy of Clojure*, *Fundamentals of Software Architecture*, *Software Architecture: The Hard Parts*, *Building Evolutionary Architectures*, *The Software Architect Elevator*, *Experimentation for Engineers*, and *Latency*.
+
+## Workflow: what agents did and what Thomas did (2026-12-10)
+
+The team ran the rebuild in five stages so experiments settled measurable questions while humans kept product and taste calls:
+
+1. **Throwaway prototype first.** Thomas and an agent built a throwaway prototype that passed all acceptance criteria and kept it as the first commit (`8179b68`) before starting a clean rebuild in `last_minute/`.
+2. **Experiments before opinions.** Agents prototyped measurable choices (board lookup, JSON decimal parsing, JVM version, locking, DuckDB audit speed, rule representations) in `$TMPDIR` and recommended options from measurements. Taste and business-policy choices stayed with Thomas and Grace.
+3. **Two-way decision links.** Agents wrote ADRs `0001`–`0009` linked in both directions to pre-registered experiment records and runnable spikes under `dev/spikes/`. A Babashka check (`bb check:docs`) enforces those links.
+4. **Test-first rebuild.** The build agent wrote a failing test and ran it before adding production code for each slice (`S0` through `S8`), keeping a red/green journal. The rebuilt engine matches the independent Python oracle byte-for-byte on 1,000,000 orders.
+5. **Outside readers.** A different vendor's model reviewed every ADR adversarially and later cold-read the rebuilt repository as a senior Java engineer new to Clojure. File owners fixed each finding or rejected it with a written reason.
+
+Thomas stayed in the loop at every stage: he set the challenge priorities, supplied the team's language profile, decided which extension proposals to deepen, challenged thin reasoning and uniform prose, and approved what moved from `$TMPDIR` into the repository.
+
+## How the team checked AI output (2026-12-10)
+
+No single check covers code, prose, and evidence at once, so the team layered five kinds of verification:
+
+- **Tests and static guards.** Running `mise exec -- bb check:engine` executes `clj-kondo` (including `.clj-kondo/hooks/purity.clj`, which forbids reading the system clock in `core.*`) and the Clojure test suite with Malli instrumentation and reflection warnings set to fail. Running `mise exec -- bb test:worked-examples` exercises all 19 worked-example blocks through `./run.sh`.
+- **Independent oracle.** Running `mise exec -- bb bench:load --with-oracle` streams 1,000,000 orders through `./run.sh`, checks the 60-second budget, and compares output byte-for-byte against an independent Python implementation of the brief.
+- **Doc and publication-safety checks.** Running `mise exec -- bb check:docs` verifies relative links, two-way ADR-experiment symmetry, and experiment structure. Running `mise exec -- bb check:public-safe` scans for local-path prefixes plus a private denylist kept outside the repository, and `mise exec -- bb test:checks` runs seeded broken fixtures against the scripts themselves.
+- **Outside readers.** Using a different vendor's model for read-only ADR review and cold reading caught contradictions between docs and code (such as an ADR claiming eager routes while the code used a lazy cache) that the writing model missed.
+- **Evidence labels.** Every factual claim carries one label (`observed`, `opened`, `reported`, `inferred`, or `NotebookLM-reported, chapter not verified`) and agents are forbidden to upgrade a label without running the check or reading the source.
+
+## Mistakes made and how the team found them (2026-12-10)
+
+Every mistake below happened during the rebuild and changed how the team worked afterward.
+
+1. **Brevity instructions stripped reasoning and citations.** An early instruction to keep ADRs short caused writing agents to drop Context arguments and book citations. Thomas caught the thin Context sections while reading the drafts. The fixer restored the discussions and checked book citations against the actual passages.
+2. **Uniform template prose.** Early drafts repeated the same sentence rhythm and forced symmetry across options. Thomas spotted the pattern. The team changed writers and now treats `w-thomas-score` warnings as prompts to reread rather than targets to optimise away.
+3. **Self-judged blind readability test.** The rule-representation experiment included a "blind" readability test judged by the same model that wrote the rules. Review caught the conflict of interest, so the blind-read check stays marked as model-judged until a human reader runs it.
+4. **Upgraded evidence label in an index.** A summary table labelled a check `observed` when three of the four underlying files only reported it. Reading the linked files directly caught the mismatch, and the team downgraded the label to match the weakest source.
+5. **Slice commits that broke intermediate builds.** The first commit plan broke earlier slices because `bb.edn` loaded every task's namespace at startup, including namespaces added in later commits. Building each planned commit in a temporary Git worktree caught the break before pushing. Switching `bb.edn` to per-task `requiring-resolve` fixed it.
+6. **Queued prompt reported as delivered.** The coordinator once reported a prompt as sent when the target agent's `herdr` tab was busy and had only queued the message. Thomas noticed the silent tab. The coordinator now confirms delivery in the target agent's transcript before reporting a handoff.
+
+## Still to add (2026-12-10)
+
+- **Grace's workflow.** The coordinator does not have visibility into Grace's own AI setup, prompts, or checks. Grace will add her section here directly.
+- **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).
+- **Demo-day log.** Record how the team uses AI during the 10-minute live rule change at the presentation.

@@ -1,0 +1,27 @@
+# Agent briefs archive
+
+The `docs/ai-briefs/` folder stores scrubbed public copies of the task briefs Thomas and the coordinator gave to agents during the rebuild. The challenge brief (`../README.md`) asks teams to keep their assistant instruction files in the repository. Repo-level rules live in [`AGENTS.md`](../../AGENTS.md), and the narrative of how the team ran these briefs and checked their output lives in [Working with AI](../working-with-ai.md).
+
+Each copy below keeps the original task, ownership boundaries, and verification rules. Scrubbing replaced local filesystem paths, private notebook or source identifiers, and personal remarks with neutral placeholders such as `<workspace>` and `<notebook-id>`.
+
+## Briefs and what they produced
+
+| Brief | What it asked the agent to do | Output or commit |
+| --- | --- | --- |
+| [adr-writer.md](adr-writer.md) | Write [drivers.md](../drivers.md), ADRs 0001–0008, and experiment records for the blank-slate restart | Commit `d5ee411` and [docs/decisions/](../decisions/) |
+| [adr-0002-deepen.md](adr-0002-deepen.md) | Add team language profile to ADR 0001 and profile the refactor gap and hot-path representations for ADR 0002 | Commits `7cbdcdc`, `d5ee411`; [ADR 0002](../decisions/0002-domain-values.md) |
+| [experiments-curation.md](experiments-curation.md) | Triage and rename experiments by claim, extract spikes to `dev/spikes/`, and add `check-public-safe.sh` | Commits `26162ff`–`16f574b`, `c0048f7` |
+| [extensions-explorer.md](extensions-explorer.md) | Explore seven post-submission business extensions, map code seams, and prototype in `$TMPDIR` | Commit `d5ee411`; [docs/extensions/](../extensions/README.md) |
+| [policy-reframe.md](policy-reframe.md) | Classify extension policies by shape, write four-level tests first, and compare EDN tables, a data DSL, and libraries | Commit `16f574b`; [rule-representation-comparison.md](../experiments/rule-representation-comparison.md) |
+| [market-norms.md](market-norms.md) | Research primary Vietnamese and global carrier terms and copy rule-representation spikes into `dev/spikes/` | Commit `16f574b`; `dev/spikes/rule-representation/` |
+| [adr-0009.md](adr-0009.md) | Write `rule-representation-comparison.md` and ADR 0009 weighing where business rules live | Commit `d5ee411`; [ADR 0009](../decisions/0009-where-business-rules-live.md) |
+| [adr-review.md](adr-review.md) | Run a read-only adversarial editorial review of ADRs 0001–0009 (produced 150 findings and 4 blockers) | Review log outside repo; fed [adr-rework.md](adr-rework.md) |
+| [adr-rework.md](adr-rework.md) | Resolve all 150 review findings, run the pipe-flush experiment, and record each row as fixed, rejected, or open | Commits `16f574b`, `d5ee411`; [flush-policy-interactive-pipe.md](../experiments/flush-policy-interactive-pipe.md) |
+| [cold-reader.md](cold-reader.md) | Cold-read the rebuilt engine as a senior Java engineer new to Clojure and list every confusion | Mental map and confusions list outside repo; fed [adr-writer-2.md](adr-writer-2.md) and commit `1cc904f` |
+| [adr-writer-2.md](adr-writer-2.md) | Close 18 cold-reader findings against the built code and connect two Clojure books to ADRs 0002, 0005, 0006, 0007, and 0009 | Updated [docs/decisions/](../decisions/) and [docs/extensions/](../extensions/README.md) |
+| [routing-deepening.md](routing-deepening.md) | Research street-level routing, truck bans, and motorbike limits from primary sources and prototype in `$TMPDIR` | [geography.md](../extensions/geography.md) and [vehicle-fit.md](../extensions/vehicle-fit.md) |
+| [cleanup-and-ai-writeup.md](cleanup-and-ai-writeup.md) | Move the throwaway prototype off the tree, audit stale references, and document how the team used AI | [working-with-ai.md](../working-with-ai.md), this folder, and the AI section of [README.md](../../README.md) |
+
+## Briefs not stored as files
+
+Thomas and the coordinator sent the instructions for the Babashka verification suite (commit `c0048f7`) and the test-first engine rebuild slices (`S0` through `S8` plus the capacity-hold HTTP extension, commits `d5e82d4` through `07a7020`) interactively in terminal tabs rather than saving standalone brief files. Operating constraints for those interactive runs live in [`AGENTS.md`](../../AGENTS.md) and the commit history.

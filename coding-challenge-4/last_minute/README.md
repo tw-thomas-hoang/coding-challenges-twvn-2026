@@ -68,9 +68,16 @@ mise exec -- bb ext:serve 8080    # starts the local HTTP server on port 8080
 
 Automated assertions for read-after-write freshness, zero oversell, idempotent release, and WAL replay live in [ext_capacity_hold_and_http_test.clj](test/last_minute/coding_challenge_4/ext_capacity_hold_and_http_test.clj) (run by `bb check:engine`).
 
+## Working with AI
+
+Thomas coordinated the rebuild through `omp` and `herdr`, giving each agent named files and keeping repository-level rules in [`AGENTS.md`](AGENTS.md) and scrubbed task briefs in [docs/ai-briefs/](docs/ai-briefs/README.md). Agents prototyped measurable choices in `$TMPDIR`, drafted ADRs and experiment records, ran Babashka verification scripts, and rebuilt the engine test-first slice by slice. Thomas made every product, policy, and taste decision, reviewed drafts, and approved what entered the repository.
+
+The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumented tests, byte-identical parity against an independent Python oracle on 1,000,000 orders, Babashka link and publication-safety checks, and read-only reviews by a different vendor's model. One mistake surfaced early when an instruction to keep ADRs short caused agents to strip Context reasoning and book citations. Thomas noticed the thin sections while reading, so the team restored the reasoning and verified citations against book passages. See [Working with AI](docs/working-with-ai.md) for the full log, all six mistakes found, and open items (including Grace's own workflow, still to be added).
+
 ## Where to start reading
 
 - Start with [Architectural drivers](docs/drivers.md) for the challenge forces, priority rule, and evidence labels, and [GLOSSARY.md](GLOSSARY.md) for shared domain terms (`shop`, `depot`, `hub`, `board`, `hub capacity book`, `seen orders`).
 - Read the [Architecture Decision Records](docs/decisions/) (`0001` through `0009`) for the language, value records, dated board lookup, contracts, libraries, single-writer output order, scaling analysis, doc linking, and rule placement.
 - Inspect [Experiment records](docs/experiments/) alongside their runnable [spikes](dev/spikes/) to verify cited numbers.
+- Read [Working with AI](docs/working-with-ai.md) and the scrubbed [agent briefs](docs/ai-briefs/README.md) for how the team used and checked AI tools.
 - Read [Future business extensions](docs/extensions/README.md) for post-submission proposals and [`AGENTS.md`](AGENTS.md) for coding-agent boundaries and architectural guards.
