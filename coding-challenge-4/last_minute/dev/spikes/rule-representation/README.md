@@ -16,6 +16,8 @@
 
 Run every command from `coding-challenge-4/last-minute_thomas-grace/` (which provides `mise.toml` with OpenJDK `21` and Clojure `1.12.7`, plus `deps.edn` and `src/delivery/`). Override `CC4_LOAD_DATA` or `CC4_ORDERS_GZ` if your `load/` folder lives elsewhere.
 
+If that prototype folder is not in your working tree, restore it from the commit that added it ("add the first prototype of the quote engine") with `git worktree add <dir> <commit>`, then run the commands from `<dir>/coding-challenge-4/last-minute_thomas-grace/`.
+
 ### 1. Capacity hold: 4-level test suite and 100k slice benchmark
 
 ```bash
