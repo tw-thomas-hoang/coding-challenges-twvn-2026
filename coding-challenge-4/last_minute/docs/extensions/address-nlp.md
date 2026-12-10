@@ -1,6 +1,6 @@
 # Extension proposal: Vietnamese address parsing (`address-nlp`)
 
-> **Not part of the submission.** Proposal for later (part of [the extensions guide](README.md)). Nothing here enters `src/`, `test/`, or `run.sh`. Free-text addresses are out of scope in brief section 2.9, and section 3.3 lists a large language model (LLM) parser as a creative bonus. Cleanly resolved addresses also feed downstream street routing in [real geography and vehicle-aware routing](geography.md).
+> **Post-baseline extension slice (isolated from `./run.sh`).** Part of [the extensions guide](README.md). Free-text addresses are out of scope in brief section 2.9, and section 3.3 lists a parser as a creative bonus. After the judged baseline passed all acceptance checks, the team built a deterministic-first gazetteer (`src/last_minute/coding_challenge_4/ext/address_nlp.clj`) paired with an optional local Python Vietnamese natural language processing (NLP) fallback via `libpython-clj` (`src/last_minute/coding_challenge_4/ext/address_nlp_python.clj`, isolated behind `:ext-address-nlp` in `deps.edn` and `mise exec -- bb test:address` / `mise exec -- bb ext:address-eval`). Nothing here enters `./run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays unchanged. Cleanly resolved addresses also feed downstream street routing in [real geography and vehicle-aware routing](geography.md).
 
 ## Business requirement
 
@@ -78,6 +78,23 @@ We ran a throwaway Python deterministic rule-and-gazetteer prototype over `28` l
 - Throughput reached `28,000` parses in `1.835 s`, or `15,261 addresses/s` (`65.5 µs` per address) on single-threaded Python `3.14`. Still, a full `3,300`-ward gazetteer will need indexed fuzzy lookup rather than a linear scan (`inferred`).
 
 To undo this choice, remove the parser adapter and require structured JSON at the API boundary; core pricing and dispatch stay unchanged.
+
+### Implemented `ext.address-nlp` and `libpython-clj` fallback (`underthesea` + `rapidfuzz`)
+
+The implemented extension follows `python-bridge-or-sidecar` using only free, local, offline packages pinned in `mise.toml` (`python = "3.14.7"`) and a SHA-256 hashed requirements lock (`data/ext/address-nlp-requirements.txt`, installed into the gitignored `.venv-address-nlp/` by `mise exec -- bb ext:setup-address-nlp`). The deterministic gazetteer (`ext.address-nlp`) runs first in pure Clojure over `../data/provinces.json`, `../data/mapping.csv`, `data/ext/wards.csv`, and `data/ext/address-aliases.json`. The parser preserves administrative prefixes (`P.` vs `Q.`) until disambiguation finishes (fixing the `P. Hoàn Kiếm, Hà Nội` post-merger collision), classifies narrow alleys (`ngõ`, `ngách`, `hẻm`, `kiệt`, `sẹc`) as `:road-access :alley`, attaches a seeded point inside the ward from `data/ext/wards.csv`, and strips house numbers and phone numbers (`[NUM]`, `[PHONE]`) before any log output.
+
+Only inputs whose deterministic confidence falls below threshold `t = 0.85` enter `ext.address-nlp-python`, which calls `underthesea 9.5.0` (`word_tokenize`) and `rapidfuzz 3.14.7` (`process.extractOne`) in-process through `libpython-clj 2.026`. If raw text contains an explicit district prefix (`Q.`, `Quận`) that is absent from the gazetteer, the fallback caps confidence at `0.75` and fails closed rather than silently dropping the district.
+
+**Measured evaluation on `42` labelled messy Vietnamese addresses (`data/ext/address-eval-set.json`: `28` baseline cases plus `14` Hồ Chí Minh City `hẻm` and post-merger cases, `t = 0.85`, `observed` via `mise exec -- bb ext:address-eval`):**
+
+| Mode | Province exact | District exact | Ward exact | Full-record exact | Auto-accept (`>= 0.85`) | Auto-accept precision | Throughput |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Deterministic Clojure only (`ext.address-nlp`) | `40/42` (`95.2%`) | `37/42` (`88.1%`) | `33/42` (`78.6%`) | `33/42` (`78.6%`) | `32/42` (`76.2%`) | `32/32` (`100.0%`) | `32,765 addr/s` (`30.5 µs`) |
+| Hybrid (`+ libpython-clj` `underthesea` + `rapidfuzz`) | `41/42` (`97.6%`) | `39/42` (`92.9%`) | `40/42` (`95.2%`) | `39/42` (`92.9%`) | `34/42` (`81.0%`) | `34/34` (`100.0%`) | `1,690 addr/s` (`591.7 µs`) |
+
+The Python fallback ran on `10/42` (`23.8%`) of inputs and recovered `6` new exact full-record matches (typos in province and ward names, unpunctuated lines, and landmark-only input) while keeping `0` silent misparses in the auto-accepted slice (`observed`). The `3` remaining misses are genuinely outside the `12`-row challenge gazetteer (missing province, District `3`, and District `10` / Ward `11`) and failed closed to `:fallback`.
+
+**Recommendation from the numbers:** keep deterministic Clojure parsing as the primary path (`32,765 addr/s`, `100.0%` auto-accept precision) and route only the low-confidence tail to the local `underthesea` + `rapidfuzz` fallback (`591.7 µs` hybrid mean, zero API cost, zero PII egress). Keep `libpython-clj` isolated behind the `:ext-address-nlp` alias or a dedicated intake sidecar so Python Global Interpreter Lock (GIL) contention never touches the `1,000,000`-order batch quoting loop.
 
 ### Non-functional qualities
 

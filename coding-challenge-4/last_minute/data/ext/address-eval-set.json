@@ -1,0 +1,380 @@
+[
+  {
+    "raw": "Số 12/4 ngõ 85 ngách 3 phố Hàng Bạc, P. Hàng Bạc, Q. Hoàn Kiếm, TP. Hà Nội",
+    "gold": {
+      "province": "hà nội",
+      "district": "hoàn kiếm",
+      "ward": "hàng bạc"
+    },
+    "bucket": "street-alley-old"
+  },
+  {
+    "raw": "Hẻm 45/12/3 đường Nguyễn Văn Linh, P. Tân Phong, Q.7, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "7",
+      "ward": "tân phong"
+    },
+    "bucket": "hem-alias-old"
+  },
+  {
+    "raw": "123/4B Lê Lợi, Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến nghé"
+    },
+    "bucket": "clean-full-old"
+  },
+  {
+    "raw": "Khu phố 3, đường Cách Mạng Tháng 8, P. Phú Cường, TP. Thủ Dầu Một, Tỉnh Bình Dương",
+    "gold": {
+      "province": "bình dương",
+      "district": "thủ dầu một",
+      "ward": "phú cường"
+    },
+    "bucket": "city-as-district-old"
+  },
+  {
+    "raw": "Số 78 đường Bạch Đằng, P. Thạch Thang, Q. Hải Châu, TP. Đà Nẵng",
+    "gold": {
+      "province": "đà nẵng",
+      "district": "hải châu",
+      "ward": "thạch thang"
+    },
+    "bucket": "clean-old"
+  },
+  {
+    "raw": "25 Trần Phú, P. Minh An, TP. Hội An, Tỉnh Quảng Nam",
+    "gold": {
+      "province": "quảng nam",
+      "district": "hội an",
+      "ward": "minh an"
+    },
+    "bucket": "clean-old"
+  },
+  {
+    "raw": "Số 9 đường Hùng Vương, P. Tân Phú, TP. Đồng Xoài, Bình Phước",
+    "gold": {
+      "province": "bình phước",
+      "district": "đồng xoài",
+      "ward": "tân phú"
+    },
+    "bucket": "clean-old"
+  },
+  {
+    "raw": "102 đường Nguyễn Trung Trực, P. Dương Đông, TP. Phú Quốc, Kiên Giang",
+    "gold": {
+      "province": "kiên giang",
+      "district": "phú quốc",
+      "ward": "dương đông"
+    },
+    "bucket": "clean-old"
+  },
+  {
+    "raw": "Số 16 ngõ 20 đường Quang Vinh, P. Quang Vinh, TP. Biên Hòa, Đồng Nai",
+    "gold": {
+      "province": "đồng nai",
+      "district": "biên hòa",
+      "ward": "quang vinh"
+    },
+    "bucket": "clean-old"
+  },
+  {
+    "raw": "45 Nguyễn Huệ, P. Sài Gòn, TP. Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "sài gòn"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "Số 10 đường Yersin, P. Thủ Dầu Một, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "thủ dầu một"
+    },
+    "bucket": "post-merger-alias"
+  },
+  {
+    "raw": "188 Nguyễn Văn Linh, Phường Tân Hưng, Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "tân hưng"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "Hẻm 12 đường Hà Huy Giáp, P. Trấn Biên, Tỉnh Đồng Nai",
+    "gold": {
+      "province": "đồng nai",
+      "district": null,
+      "ward": "trấn biên"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "Số 33 phố Hàng Đào, P. Hoàn Kiếm, Hà Nội",
+    "gold": {
+      "province": "hà nội",
+      "district": null,
+      "ward": "hoàn kiếm"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "50 Bạch Đằng, P. Hội An, TP. Đà Nẵng",
+    "gold": {
+      "province": "đà nẵng",
+      "district": null,
+      "ward": "hội an"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "14 Hùng Vương, P. Bình Phước, Đồng Nai",
+    "gold": {
+      "province": "đồng nai",
+      "district": null,
+      "ward": "bình phước"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "88 Trần Hưng Đạo, P. Phú Quốc, An Giang",
+    "gold": {
+      "province": "an giang",
+      "district": null,
+      "ward": "phú quốc"
+    },
+    "bucket": "post-merger-2level"
+  },
+  {
+    "raw": "So 88 duong Tran Hung Dao, P. Ben Thanh, Q. 1, TP Ho Chi Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến thành"
+    },
+    "bucket": "no-diacritics-old"
+  },
+  {
+    "raw": "14 ngo 22 pho Hang Dao, P. Hang Dao, Q. Hoan Kiem, Ha Noi",
+    "gold": {
+      "province": "hà nội",
+      "district": "hoàn kiếm",
+      "ward": "hàng đào"
+    },
+    "bucket": "no-diacritics-old"
+  },
+  {
+    "raw": "15B Le Thanh Ton P Ben Nghe Q1 HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến nghé"
+    },
+    "bucket": "no-commas-no-diacritics"
+  },
+  {
+    "raw": "42 Bach Dang - P. Thach Thang - Q. Hai Chau - Da Nang",
+    "gold": {
+      "province": "đà nẵng",
+      "district": "hải châu",
+      "ward": "thạch thang"
+    },
+    "bucket": "dash-delimited"
+  },
+  {
+    "raw": "TP.HCM - Q.7 - P. Tân Quy - 55 Lâm Văn Bền giao giờ hành chính gọi trước 0909123456",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "7",
+      "ward": "tân quy"
+    },
+    "bucket": "reversed-with-note"
+  },
+  {
+    "raw": "Số 12 Lê Lợi, P. Bến Nghe, Q. 1, TP. Ho Chi Mnh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến nghé"
+    },
+    "bucket": "typo-province-and-ward"
+  },
+  {
+    "raw": "Hẻm 8, P. Tan Phng, Q. 7, HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "7",
+      "ward": "tân phong"
+    },
+    "bucket": "typo-ward"
+  },
+  {
+    "raw": "Số 10 Hàng Đào, Hoàn Kiếm",
+    "gold": {
+      "province": "hà nội",
+      "district": "hoàn kiếm",
+      "ward": "hàng đào"
+    },
+    "bucket": "missing-province"
+  },
+  {
+    "raw": "Gần chợ Bến Thành, Q.1, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến thành"
+    },
+    "bucket": "landmark-only"
+  },
+  {
+    "raw": "Khu công nghiệp VSIP 1, Bình Dương",
+    "gold": {
+      "province": "bình dương",
+      "district": null,
+      "ward": null
+    },
+    "bucket": "industrial-park-no-ward"
+  },
+  {
+    "raw": "Số 5 đường 3/2, P. 11, Q. 10, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "10",
+      "ward": "11"
+    },
+    "bucket": "out-of-gazetteer-ward"
+  },
+  {
+    "raw": "Hẻm 212/15/4B Nguyễn Trãi, P. Phạm Ngũ Lão, Q. 1, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "phạm ngũ lão"
+    },
+    "bucket": "hcmc-hem-nested"
+  },
+  {
+    "raw": "Số 88/12/3/5 đường Đề Thám, Phường Cầu Ông Lãnh, Quận 1, Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "cầu ông lãnh"
+    },
+    "bucket": "hcmc-hem-deep-sec"
+  },
+  {
+    "raw": "Hẻm 145 Cô Giang, P. Cô Giang, Q.1, Sài Gòn gọi 0912345678",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "cô giang"
+    },
+    "bucket": "hcmc-hem-pii-alias"
+  },
+  {
+    "raw": "24/7B Nguyễn Đình Chiểu, P. Đa Kao, Q. 1, TP. Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "đa kao"
+    },
+    "bucket": "hcmc-hem-dakao"
+  },
+  {
+    "raw": "Hẻm 68 Hai Bà Trưng, Phường Tân Định, Quận 1, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "tân định"
+    },
+    "bucket": "hcmc-hem-tandinh"
+  },
+  {
+    "raw": "Hem 31/2 Vo Thi Sau P Vo Thi Sau Q3 HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "3",
+      "ward": "võ thị sáu"
+    },
+    "bucket": "hcmc-hem-no-commas"
+  },
+  {
+    "raw": "45/8A Nguyễn Thái Bình, P. Nguyễn Thái Bình, TP. Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "nguyễn thái bình"
+    },
+    "bucket": "hcmc-hem-post-merger"
+  },
+  {
+    "raw": "Hẻm 19/4 Lê Lai, P. Bến Thành, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "bến thành"
+    },
+    "bucket": "hcmc-hem-post-merger"
+  },
+  {
+    "raw": "102/5C Đường Đồng Khởi, P. Sài Gòn, TP. Hồ Chí Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "sài gòn"
+    },
+    "bucket": "hcmc-hem-post-merger"
+  },
+  {
+    "raw": "Hem 77/9/2 Ben Nghe P. Ben Nghe Q. 1 TP Ho Chi Minh",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "bến nghé"
+    },
+    "bucket": "hcmc-hem-no-diacritics"
+  },
+  {
+    "raw": "Hẻm 12/3 Điện Biên Phủ, P. Đa Kao, TP.HCM giao trước 17h 0987654321",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "đa kao"
+    },
+    "bucket": "hcmc-hem-pii-post-merger"
+  },
+  {
+    "raw": "Hẻm 55/10 Đường Bùi Viện, P. Pham Ngu Lo, Q. 1, HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": "1",
+      "ward": "phạm ngũ lão"
+    },
+    "bucket": "hcmc-hem-typo-ward"
+  },
+  {
+    "raw": "Hẻm 9/2 Nguyễn Công Trứ, P. Nguyen Thai Bnh, TP.HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "nguyễn thái bình"
+    },
+    "bucket": "hcmc-hem-typo-post-merger"
+  },
+  {
+    "raw": "Hem 40 Tran Quang Khai P Tan Dinh HCM",
+    "gold": {
+      "province": "hồ chí minh",
+      "district": null,
+      "ward": "tân định"
+    },
+    "bucket": "hcmc-hem-unpunctuated-post-merger"
+  }
+]

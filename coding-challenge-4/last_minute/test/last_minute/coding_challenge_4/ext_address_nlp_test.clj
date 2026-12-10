@@ -1,0 +1,50 @@
+(ns last-minute.coding-challenge-4.ext-address-nlp-test
+  "Unit tests for the deterministic Vietnamese address gazetteer, prefix-preserving
+  disambiguation, ward-point attachment, and PII redaction (no house or phone numbers logged)."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [last-minute.coding-challenge-4.ext.address-nlp :as anlp]))
+
+(def ^:private gaz (anlp/load-gazetteer "../data" "data/ext"))
+
+(deftest pii-redaction-strips-phone-numbers-and-house-alley-numbers
+  (testing "phone numbers and house/alley numbers are never preserved in redacted-preview"
+    (let [raw "Số 12/4 ngõ 85 ngách 3 phố Hàng Bạc, P. Hàng Bạc, Q. Hoàn Kiếm, TP. Hà Nội gọi 0909123456"
+          redacted (anlp/redact-pii raw)]
+      (is (not (str/includes? redacted "0909123456")))
+      (is (not (str/includes? redacted "12/4")))
+      (is (not (str/includes? redacted "85")))
+      (is (str/includes? redacted "Hàng Bạc")))))
+
+(deftest deterministic-parser-resolves-structured-address-road-access-and-ward-point
+  (testing "Hanoi 3-level street+alley line resolves structured input, :alley access, and ward point"
+    (let [res (anlp/parse-deterministic
+               gaz
+               "Số 12/4 ngõ 85 ngách 3 phố Hàng Bạc, P. Hàng Bạc, Q. Hoàn Kiếm, TP. Hà Nội")]
+      (is (= :auto (:route res)))
+      (is (= :deterministic (:method res)))
+      (is (= :alley (:road-access res)))
+      (is (= {:province "hà nội" :district "hoàn kiếm" :ward "hàng bạc"} (:address res)))
+      (is (= :ok (get-in res [:point :status])))
+      (is (= :seeded-ward-point (get-in res [:point :precision])))))
+
+  (testing "HCMC hẻm line with alias resolves structured input, :alley access, and HCMC ward point"
+    (let [res (anlp/parse-deterministic
+               gaz
+               "Hẻm 212/15/4B Nguyễn Trãi, P. Phạm Ngũ Lão, Q. 1, TP.HCM")]
+      (is (= :auto (:route res)))
+      (is (= :alley (:road-access res)))
+      (is (= {:province "hồ chí minh" :district "1" :ward "phạm ngũ lão"} (:address res)))
+      (is (= :ok (get-in res [:point :status])))))
+
+  (testing "post-merger collision P. Hoàn Kiếm, Hà Nội preserves P. prefix so it resolves as new ward, not old district"
+    (let [res (anlp/parse-deterministic
+               gaz
+               "Số 5 Đinh Tiên Hoàng, P. Hoàn Kiếm, TP. Hà Nội")]
+      (is (= :auto (:route res)))
+      (is (= {:province "hà nội" :district nil :ward "hoàn kiếm"} (:address res)))
+      (is (= :ok (get-in res [:point :status])))))
+
+  (testing "unmatched or typo input fails closed to :fallback"
+    (let [res (anlp/parse-deterministic gaz "Hẻm 8, P. Tan Phng, Q. 7, HCM")]
+      (is (= :fallback (:route res))))))
