@@ -36,10 +36,30 @@
   bench:load {:doc "Run AC-09 1,000,000-order acceptance benchmark (optional --with-oracle)"
               :requires ([last-minute.coding-challenge-4.checks.load-bench :as load-bench])
               :task (load-bench/main *command-line-args*)}
-  ext:demo {:doc "Run post-baseline last-room hold race and sequential preview-per-hold/book timing demo"
-            :task (shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "demo" "../data")}
-  ext:serve {:doc "Start post-baseline capacity-hold HTTP server (default port 8080)"
-             :task (apply shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "serve" *command-line-args*)}
+  ext:demo {:doc "Run post-baseline Jetty 12 capacity-hold last-room race demo (uses :ext-http alias)"
+            :task (shell "clojure" "-M:ext-http" "-m" "last-minute.coding-challenge-4.ext.http-ring" "demo" "../data")}
+  ext:story-demo {:doc "Run the five-act post-baseline extension story in one command (uses :ext-http:ext-routing aliases)"
+                  :task (apply shell "clojure" "-M:ext-http:ext-routing" "-m" "last-minute.coding-challenge-4.ext.story-demo" *command-line-args*)}
+  ext:serve {:doc "Start post-baseline Jetty 12 capacity-hold HTTP server (default port 8080, uses :ext-http alias)"
+             :task (apply shell "clojure" "-M:ext-http" "-m" "last-minute.coding-challenge-4.ext.http-ring" "serve" *command-line-args*)}
+  test:http {:doc "Run Ring + reitit + Muuntaja on Jetty 12 contract, adversarial, and concurrent property tests (uses :ext-http-test alias)"
+             :requires ([babashka.process :as process]
+                        [clojure.string :as str])
+             :task (let [cmd ["clojure" "-M:test:ext-http-test"
+                              "-m" "last-minute.coding-challenge-4.test-runner"
+                              "last-minute.coding-challenge-4.ext-capacity-hold-adversarial-test"]
+                         res (apply process/shell {:continue true :out :string :err :string} cmd)
+                         out (or (:out res) "")
+                         err (or (:err res) "")
+                         combined (str out "\n" err)]
+                     (when-not (str/blank? out) (print out) (flush))
+                     (when-not (str/blank? err) (binding [*out* *err*] (println (str/trimr err))))
+                     (cond
+                       (not (zero? (:exit res))) (System/exit (:exit res))
+                       (str/includes? combined "Reflection warning")
+                       (do (binding [*out* *err*] (println "FAIL: Reflection warnings detected during HTTP test run."))
+                           (System/exit 1))
+                       :else nil))}
   ext:fetch-osm {:doc "Download pinned Geofabrik Vietnam OSM extract into .map-cache/ and verify SHA-256 (also verifies pinned city slices if present; optional --source <local-pbf>)"
                  :requires ([babashka.fs :as fs]
                             [babashka.process :as process]
@@ -112,12 +132,46 @@
                           :else nil))}
   ext:routing-demo {:doc "Run end-to-end vehicle-fit + cached in-process GraphHopper routing + p90 promise demo"
                     :task (apply shell "clojure" "-M:ext-routing" "-m" "last-minute.coding-challenge-4.ext.routing-demo" *command-line-args*)}
-  ext:setup-address-nlp {:doc "Create .venv-address-nlp from hashed data/ext/address-nlp-requirements.txt (Python 3.14)"
-                         :requires ([babashka.process :as process])
-                         :task (do
-                                 (process/shell "uv" "venv" ".venv-address-nlp" "--python" "3.14")
-                                 (process/shell "uv" "pip" "install" "--python" ".venv-address-nlp/bin/python"
-                                                "--require-hashes" "-r" "data/ext/address-nlp-requirements.txt"))}
+  ext:setup-address-nlp {:doc "Create address-NLP venv from hashed data/ext/address-nlp-requirements.txt using mise-pinned Python 3.14.7 (optional: --venv <dir>, --force)"
+                         :requires ([babashka.fs :as fs]
+                                    [babashka.process :as process]
+                                    [clojure.string :as str])
+                         :task (let [expected-py "3.14.7"
+                                     args (vec *command-line-args*)
+                                     venv-dir (or (->> (partition 2 1 args)
+                                                       (some (fn [[k v]] (when (= k "--venv") v))))
+                                                  ".venv-address-nlp")
+                                     force? (boolean (some (fn [a] (= "--force" a)) args))
+                                     venv-py (str venv-dir "/bin/python")
+                                     py-version (fn [exe]
+                                                  (-> (process/shell {:out :string}
+                                                                     exe "-c" "import sys; print('.'.join(map(str, sys.version_info[:3])))")
+                                                      :out str/trim))]
+                                 (if (and (fs/exists? venv-py) (not force?))
+                                   (let [actual (py-version venv-py)]
+                                     (println "Preserving existing venv" venv-dir "(Python" actual "; pass --force to rebuild)"))
+                                   (let [mise-py (-> (process/shell {:out :string} "mise" "which" "python")
+                                                     :out str/trim)
+                                         _ (when (or (str/blank? mise-py) (not (fs/exists? mise-py)))
+                                             (binding [*out* *err*]
+                                               (println "ERROR: Could not resolve mise-pinned Python interpreter. Run `mise install` first."))
+                                             (System/exit 1))
+                                         mise-ver (py-version mise-py)
+                                         _ (when (not= expected-py mise-ver)
+                                             (binding [*out* *err*]
+                                               (println "ERROR: mise python version mismatch: expected" expected-py "got" mise-ver "at" mise-py))
+                                             (System/exit 1))]
+                                     (when (and force? (fs/exists? venv-dir))
+                                       (fs/delete-tree venv-dir))
+                                     (process/shell "uv" "venv" venv-dir "--python" mise-py "--no-python-downloads")
+                                     (process/shell "uv" "pip" "install" "--python" venv-py
+                                                    "--require-hashes" "-r" "data/ext/address-nlp-requirements.txt")
+                                     (let [actual (py-version venv-py)]
+                                       (when (not= expected-py actual)
+                                         (binding [*out* *err*]
+                                           (println "ERROR: Created venv Python version mismatch: expected" expected-py "got" actual))
+                                         (System/exit 1))
+                                       (println "Verified address-NLP venv:" venv-py "(Python" actual ")")))))}
   test:address {:doc "Run libpython-clj + underthesea Vietnamese address normalizer tests (uses :ext-address-nlp-test alias)"
                 :requires ([babashka.process :as process]
                            [clojure.string :as str])

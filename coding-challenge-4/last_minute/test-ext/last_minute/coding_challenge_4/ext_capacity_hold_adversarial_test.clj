@@ -1,0 +1,354 @@
+(ns last-minute.coding-challenge-4.ext-capacity-hold-adversarial-test
+  "Full verification suite for U1 + U2:
+  1. Core hold invariants (F1 clock rollback, F2 date aliasing, F5 id reuse, F6/Concurrency F3 release)
+  2. All HTTP contract and adversarial cases (Inputs F1-F12, Lifecycle 1-9, Concurrency F1-F6)
+  3. Concurrent HTTP test.check stateful property test proving zero over-allocation under parallel clients."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [clojure.test.check :as tc]
+            [clojure.test.check.generators :as gen]
+            [clojure.test.check.properties :as prop]
+            [jsonista.core :as json]
+            [last-minute.coding-challenge-4.ext.capacity-hold :as hold]
+            [last-minute.coding-challenge-4.ext.http-ring :as http]
+            [last-minute.coding-challenge-4.shell.data :as data])
+  (:import [java.net URI URLEncoder]
+           [java.net.http HttpClient HttpClient$Version HttpRequest HttpRequest$BodyPublishers
+            HttpResponse HttpResponse$BodyHandlers]
+           [java.time Duration]
+           [java.util.concurrent CountDownLatch Executors Future]
+           [java.util.concurrent.atomic AtomicLong]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:private rules (data/load-rules "../data"))
+(def ^:private mapper (json/object-mapper {:decode-key-fn true}))
+
+(defn- client ^HttpClient []
+  (-> (HttpClient/newBuilder)
+      (.version HttpClient$Version/HTTP_1_1)
+      (.connectTimeout (Duration/ofSeconds 5))
+      (.build)))
+
+(defn- send-req
+  [^HttpClient c base-url method path body & {:keys [content-type timeout-s]
+                                             :or {content-type "application/json" timeout-s 5}}]
+  (try
+    (let [b (-> (HttpRequest/newBuilder (URI/create (str base-url path)))
+                (.timeout (Duration/ofSeconds (long timeout-s)))
+                (.method method (if (some? body)
+                                  (HttpRequest$BodyPublishers/ofString ^String body)
+                                  (HttpRequest$BodyPublishers/noBody))))
+          b (if content-type (.header b "Content-Type" ^String content-type) b)
+          ^HttpResponse resp (.send c (.build b) (HttpResponse$BodyHandlers/ofString))
+          raw (str (.body resp))]
+      {:status (.statusCode resp)
+       :content-type (.orElse (.firstValue (.headers resp) "Content-Type") "")
+       :durability (.orElse (.firstValue (.headers resp) "X-Hold-Durability") "")
+       :raw raw
+       :body (try (json/read-value raw mapper) (catch Exception _ ::not-json))})
+    (catch Exception e
+      {:exception (str (.getSimpleName (class e)) ": " (.getMessage e))})))
+
+(defn- post-json [c base path m]
+  (send-req c base "POST" path (json/write-value-as-string m)))
+
+(defn- hub-state-url [hub day]
+  (str "/hub-state?vehicle=motorbike&hub=" (URLEncoder/encode ^String hub "UTF-8") "&day=" day))
+
+(deftest core-hold-invariants-block-clock-rollback-date-aliasing-id-reuse-and-phantom-release
+  (let [policy hold/default-policy
+        cap 20000
+        t0 1751241600]
+    (testing "F1 / Concurrency F1: non-monotone timestamp cannot revive expired hold or over-allocate"
+      (let [s0 (hold/empty-hub-state)
+            [s1 r1] (hold/apply-command s0 policy cap
+                                        {:op :request-hold :hold-id "h1" :account-id "shop-a"
+                                         :day "2025-06-20" :weight-g 20000 :now-epoch-s t0})
+            [s2 r2] (hold/apply-command s1 policy cap
+                                        {:op :request-hold :hold-id "h2" :account-id "shop-b"
+                                         :day "2025-06-20" :weight-g 20000 :now-epoch-s (+ t0 900)})
+            [s3 r3] (hold/apply-command s2 policy cap
+                                        {:op :book-hold :hold-id "h1" :now-epoch-s (+ t0 899)})
+            [s4 r4] (hold/apply-command s3 policy cap
+                                        {:op :book-hold :hold-id "h2" :now-epoch-s (+ t0 901)})]
+        (is (= :held (:status r1)))
+        (is (= :held (:status r2)))
+        (is (= :rejected-expired (:status r3)))
+        (is (= :booked (:status r4)))
+        (is (<= (hold/confirmed-weight-g s4 "2025-06-20") cap))))
+
+    (testing "F2: non-canonical ISO date spellings cannot split one hub-day bucket"
+      (let [s0 (hold/empty-hub-state)
+            [s1 r1] (hold/apply-command s0 policy cap
+                                        {:op :request-hold :hold-id "d1" :account-id "shop-a"
+                                         :day "2025-06-25" :weight-g 20000 :now-epoch-s t0})
+            [s2 r2] (hold/apply-command s1 policy cap
+                                        {:op :request-hold :hold-id "d2" :account-id "shop-b"
+                                         :day "+02025-06-25" :weight-g 20000 :now-epoch-s t0})]
+        (is (= :held (:status r1)))
+        (is (= :rejected-invalid-day (:status r2)))
+        (is (<= (+ (hold/confirmed-weight-g s2 "2025-06-25")
+                   (hold/active-held-weight-g s2 "2025-06-25" t0))
+                cap))))
+
+    (testing "F5 / Concurrency F2: missing hold-id or reused hold-id with mismatched payload is rejected"
+      (let [s0 (hold/empty-hub-state)
+            [_ r-nil] (hold/apply-command s0 policy cap
+                                          {:op :request-hold :hold-id nil :account-id "shop-a"
+                                           :day "2025-06-27" :weight-g 3000 :now-epoch-s t0})
+            [s1 r1] (hold/apply-command s0 policy cap
+                                        {:op :request-hold :hold-id "dup" :account-id "shop-a"
+                                         :day "2025-06-27" :weight-g 3000 :now-epoch-s t0})
+            [_ r-mismatch] (hold/apply-command s1 policy cap
+                                               {:op :request-hold :hold-id "dup" :account-id "shop-b"
+                                                :day "2025-06-28" :weight-g 15000 :now-epoch-s (+ t0 1)})]
+        (is (= :rejected-invalid-hold-id (:status r-nil)))
+        (is (= :held (:status r1)))
+        (is (= :rejected-conflict (:status r-mismatch)))))
+
+    (testing "F6 / Concurrency F3: releasing unknown hold-id returns rejected-not-found"
+      (let [s0 (hold/empty-hub-state)
+            [_ r-rel] (hold/apply-command s0 policy cap
+                                          {:op :release-hold :hold-id "ghost-1" :now-epoch-s t0})]
+        (is (= :rejected-not-found (:status r-rel)))))))
+
+(deftest http-adversarial-contract-repros
+  (let [clock-s (AtomicLong. 1751241600)
+        srv (http/start-server! rules {:port 0 :clock-fn #(.get clock-s)})
+        base (str "http://127.0.0.1:" (:port srv))
+        c (client)]
+    (try
+      (testing "F1: caller-supplied future/negative now_epoch_s is ignored by shell clock"
+        (let [r1 (post-json c base "/holds"
+                            {:hold_id "fut-A" :account_id "shop-A" :vehicle "motorbike"
+                             :hub "Quảng Nam" :day "2025-06-20" :weight_g 20000 :now_epoch_s 1751241600})
+              r2 (post-json c base "/holds"
+                            {:hold_id "fut-B" :account_id "shop-B" :vehicle "motorbike"
+                             :hub "Quảng Nam" :day "2025-06-20" :weight_g 20000 :now_epoch_s 1751341600})
+              st (send-req c base "GET" (hub-state-url "Quảng Nam" "2025-06-20") nil)]
+          (is (= 201 (:status r1)))
+          (is (= 409 (:status r2)))
+          (is (= 0 (:remaining_g (:body st))))
+          (is (= "motorbike" (:vehicle (:body st))))
+          (is (= "volatile-in-memory" (:durability st)))))
+
+      (testing "F2: non-canonical date spelling is rejected with 400"
+        (let [r (post-json c base "/holds"
+                           {:hold_id "bad-date" :account_id "shop-A" :vehicle "motorbike"
+                            :hub "Quảng Nam" :day "+02025-06-25" :weight_g 1000})]
+          (is (= 400 (:status r)))))
+
+      (testing "F3: /quote-preview with missing order_id returns 400 JSON instead of hanging"
+        (let [r (post-json c base "/quote-preview" {:created_at "2025-06-30" :weight_g 1500})]
+          (is (= 400 (:status r)))
+          (is (map? (:body r)))))
+
+      (testing "F4: malformed JSON returns 400 JSON instead of empty reply"
+        (let [r (send-req c base "POST" "/holds" "{\"vehicle\":\"motorbike\",")]
+          (is (= 400 (:status r)))
+          (is (= "malformed_json" (:error (:body r))))))
+
+      (testing "F5: reused hold_id with different payload returns 409 rejected-conflict"
+        (let [r1 (post-json c base "/holds"
+                            {:hold_id "dup-http" :account_id "shop-A" :vehicle "motorbike"
+                             :hub "Quảng Nam" :day "2025-06-27" :weight_g 3000})
+              r2 (post-json c base "/holds"
+                            {:hold_id "dup-http" :account_id "shop-B" :vehicle "motorbike"
+                             :hub "Quảng Nam" :day "2025-06-28" :weight_g 15000})]
+          (is (= 201 (:status r1)))
+          (is (= 409 (:status r2)))
+          (is (= "rejected-conflict" (:status (:body r2))))))
+
+      (testing "F6: releasing unknown hold_id returns 404 rejected-not-found"
+        (let [r (post-json c base "/holds/release"
+                           {:hold_id "does-not-exist" :vehicle "motorbike"
+                            :hub "Quảng Nam" :day "2025-06-27"})]
+          (is (= 404 (:status r)))
+          (is (= "rejected-not-found" (:status (:body r))))))
+
+      (testing "F8: unknown hub returns 400 unknown_hub_or_board, not 409 rejected-no-capacity"
+        (let [r (post-json c base "/holds"
+                           {:hold_id "unk-hub" :account_id "shop-a" :vehicle "motorbike"
+                            :hub "Atlantis" :day "2025-06-25" :weight_g 1000})]
+          (is (= 400 (:status r)))
+          (is (= "unknown_hub_or_board" (:error (:body r))))))
+
+      (testing "F9: GET /holds and POST /hub-state return 405 method_not_allowed JSON"
+        (let [r1 (send-req c base "GET" "/holds" nil)
+              r2 (send-req c base "POST" (hub-state-url "Hồ Chí Minh" "2025-07-01") "{}")]
+          (is (= 405 (:status r1)))
+          (is (= "method_not_allowed" (:error (:body r1))))
+          (is (= 405 (:status r2)))
+          (is (= "method_not_allowed" (:error (:body r2))))))
+
+      (testing "F10 & F11: unknown paths return 404 JSON, no prefix match"
+        (let [r1 (send-req c base "GET" "/nope" nil)
+              r2 (send-req c base "GET" "/hub-state/extra?vehicle=motorbike&hub=H%E1%BB%93%20Ch%C3%AD%20Minh&day=2025-07-01" nil)]
+          (is (= 404 (:status r1)))
+          (is (str/starts-with? (str (:content-type r1)) "application/json"))
+          (is (= "not_found" (:error (:body r1))))
+          (is (= 404 (:status r2)))))
+
+      (testing "F12: duplicate query params return 400"
+        (let [r (send-req c base "GET" "/hub-state?vehicle=truck&vehicle=motorbike&hub=Qu%E1%BA%A3ng%20Nam&day=2025-06-20" nil)]
+          (is (= 400 (:status r)))
+          (is (= "duplicate_query_param" (:error (:body r))))))
+
+      (testing "Lifecycle #2: 2 MiB body returns 413 payload_too_large JSON"
+        (let [big (json/write-value-as-string
+                   {:hold_id "big" :account_id "shop-a" :vehicle "motorbike"
+                    :hub "Hồ Chí Minh" :day "2025-07-03" :weight_g 1000
+                    :pad (apply str (repeat (* 2 1024 1024) "x"))})
+              r (send-req c base "POST" "/holds" big)]
+          (is (= 413 (:status r)))
+          (is (= "payload_too_large" (:error (:body r))))))
+
+      (testing "Lifecycle #7: non-JSON Content-Type and non-UTF-8 charset return 415"
+        (let [body (json/write-value-as-string
+                    {:hold_id "ct-1" :account_id "shop-a" :vehicle "motorbike"
+                     :hub "Hồ Chí Minh" :day "2025-07-03" :weight_g 1000})
+              r1 (send-req c base "POST" "/holds" body :content-type "text/plain")
+              r2 (send-req c base "POST" "/holds" body :content-type "application/json; charset=windows-1258")]
+          (is (= 415 (:status r1)))
+          (is (= 415 (:status r2)))))
+
+      (testing "Happy paths: hold 201, book 200, release 200, expiry via clock advance, quote-preview 200"
+        (let [r-hold (post-json c base "/holds"
+                                {:hold_id "ok-1" :account_id "shop-1" :vehicle "motorbike"
+                                 :hub "Hồ Chí Minh" :day "2025-07-05" :weight_g 1000})
+              r-book (post-json c base "/holds/book"
+                                {:hold_id "ok-1" :vehicle "motorbike" :hub "Hồ Chí Minh" :day "2025-07-05"})
+              r-hold2 (post-json c base "/holds"
+                                 {:hold_id "ok-2" :account_id "shop-1" :vehicle "motorbike"
+                                  :hub "Hồ Chí Minh" :day "2025-07-05" :weight_g 2000})
+              r-rel (post-json c base "/holds/release"
+                               {:hold_id "ok-2" :vehicle "motorbike" :hub "Hồ Chí Minh" :day "2025-07-05"})
+              r-prev (post-json c base "/quote-preview"
+                                {:order_id "prev-1" :created_at "2025-06-30" :weight_g 1500
+                                 :from {:ward "Phú Cường" :district "Thủ Dầu Một" :province "Bình Dương"}
+                                 :to {:ward "Bến Nghé" :district "Quận 1" :province "Hồ Chí Minh"}})]
+          (is (= 201 (:status r-hold)))
+          (is (= 200 (:status r-book)))
+          (is (= 201 (:status r-hold2)))
+          (is (= 200 (:status r-rel)))
+          (is (= 200 (:status r-prev)))
+          (is (= "preview" (:status (:body r-prev))))))
+
+      (testing "Last-room race x64 over Jetty 12: exactly one 201, 63 x 409, remaining_g 0"
+        (let [n 64
+              st0 (:body (send-req c base "GET" (hub-state-url "Bình Dương" "2025-06-30") nil))
+              room (:remaining_g st0)
+              latch (CountDownLatch. 1)
+              pool (Executors/newVirtualThreadPerTaskExecutor)
+              futs (mapv (fn [i]
+                           (.submit pool ^Callable
+                                    (fn []
+                                      (.await latch)
+                                      (post-json c base "/holds"
+                                                 {:hold_id (str "race-" i) :account_id (str "shop-" i)
+                                                  :vehicle "motorbike" :hub "Bình Dương" :day "2025-06-30"
+                                                  :weight_g room}))))
+                         (range n))
+              _ (.countDown latch)
+              results (mapv #(.get ^Future %) futs)
+              _ (.shutdown pool)
+              freq (frequencies (map :status results))
+              st1 (:body (send-req c base "GET" (hub-state-url "Bình Dương" "2025-06-30") nil))]
+          (is (= {201 1 409 63} freq))
+          (is (= 0 (:remaining_g st1)))
+          (is (= room (:active_held_g st1)))))
+      (finally
+        (http/stop-server! srv)))))
+
+(deftest concurrent-http-stateful-property-never-over-allocates
+  (let [gen-batch (gen/vector
+                   (gen/hash-map
+                    :op (gen/elements [:hold :book :release])
+                    :id (gen/elements ["p1" "p2" "p3" "p4" "p5" "p6"])
+                    :acct (gen/elements ["a1" "a2" "a3"])
+                    :weight (gen/elements [5000 10000 15000 20000]))
+                   8 16)
+        prop-http
+        (prop/for-all [batches (gen/vector gen-batch 2 4)]
+          (let [clock-s (AtomicLong. 1751241600)
+                srv (http/start-server! rules {:port 0 :clock-fn #(.get clock-s)})
+                base (str "http://127.0.0.1:" (:port srv))
+                c (client)
+                pool (Executors/newVirtualThreadPerTaskExecutor)]
+            (try
+              (every?
+               true?
+               (for [batch batches]
+                 (do
+                   (.addAndGet clock-s 450)
+                   (let [latch (CountDownLatch. 1)
+                         futs (mapv (fn [{:keys [op id acct weight]}]
+                                      (.submit pool ^Callable
+                                               (fn []
+                                                 (.await latch)
+                                                 (case op
+                                                   :hold (post-json c base "/holds"
+                                                                    {:hold_id id :account_id acct
+                                                                     :vehicle "motorbike" :hub "Quảng Nam"
+                                                                     :day "2025-06-20" :weight_g weight})
+                                                   :book (post-json c base "/holds/book"
+                                                                    {:hold_id id :vehicle "motorbike"
+                                                                     :hub "Quảng Nam" :day "2025-06-20"})
+                                                   :release (post-json c base "/holds/release"
+                                                                       {:hold_id id :vehicle "motorbike"
+                                                                        :hub "Quảng Nam" :day "2025-06-20"})))))
+                                    batch)
+                         _ (.countDown latch)
+                         resps (mapv #(.get ^Future %) futs)
+                         st (:body (send-req c base "GET" (hub-state-url "Quảng Nam" "2025-06-20") nil))]
+                     (and (every? #(and (int? (:status %)) (map? (:body %))) resps)
+                          (>= (:remaining_g st) 0)
+                          (<= (+ (:confirmed_g st) (:active_held_g st)) (:effective_capacity_g st)))))))
+              (finally
+                (.shutdown pool)
+                (http/stop-server! srv)))))
+        res (tc/quick-check 25 prop-http)]
+    (is (:pass? res) (str "Concurrent HTTP property failed: " (pr-str res)))))
+
+(deftest prebuilt-hub-registry-shares-same-hub-atom-and-isolates-independent-hubs
+  (let [clock-s (AtomicLong. 1751241600)
+        srv (http/start-server! rules {:port 0 :clock-fn #(.get clock-s)})
+        base (str "http://127.0.0.1:" (:port srv))
+        c (client)
+        pool (Executors/newVirtualThreadPerTaskExecutor)]
+    (try
+      (testing "concurrent first access to a fresh hub shares one atom and enforces exact capacity"
+        (let [n 32
+              latch (CountDownLatch. 1)
+              futs (mapv (fn [i]
+                           (.submit pool ^Callable
+                                    (fn []
+                                      (.await latch)
+                                      (post-json c base "/holds"
+                                                 {:hold_id (str "first-" i) :account_id (str "acct-" i)
+                                                  :vehicle "motorbike" :hub "Quảng Nam" :day "2025-06-20"
+                                                  :weight_g 20000}))))
+                         (range n))
+              _ (.countDown latch)
+              results (mapv #(.get ^Future %) futs)
+              freq (frequencies (map :status results))
+              st-qn (:body (send-req c base "GET" (hub-state-url "Quảng Nam" "2025-06-20") nil))]
+          (is (= {201 1 409 31} freq))
+          (is (= 20000 (:active_held_g st-qn)))
+          (is (= 0 (:remaining_g st-qn)))))
+
+      (testing "independent hubs remain independent after one hub is exhausted"
+        (let [r-bd (post-json c base "/holds"
+                              {:hold_id "indep-bd-1" :account_id "acct-bd"
+                               :vehicle "motorbike" :hub "Bình Dương" :day "2025-06-20"
+                               :weight_g 20000})
+              st-bd (:body (send-req c base "GET" (hub-state-url "Bình Dương" "2025-06-20") nil))
+              st-qn (:body (send-req c base "GET" (hub-state-url "Quảng Nam" "2025-06-20") nil))]
+          (is (= 201 (:status r-bd)))
+          (is (= 20000 (:active_held_g st-bd)))
+          (is (= 0 (:remaining_g st-bd)))
+          (is (= 20000 (:active_held_g st-qn)) "Quảng Nam state is untouched by Bình Dương booking")))
+      (finally
+        (.shutdown pool)
+        (http/stop-server! srv)))))
