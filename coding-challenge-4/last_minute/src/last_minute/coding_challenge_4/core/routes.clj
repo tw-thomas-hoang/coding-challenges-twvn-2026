@@ -10,12 +10,18 @@
 (set! *warn-on-reflection* true)
 
 (defn- make-min-queue
-  "Creates a min-heap ordered by cumulative distance (long) at slot 0 of [dist depot] arrays."
+  "Returns an empty min-heap of [dist depot] object arrays, ordered by the long
+  distance in slot 0.
+
+  Boxing: slot 0 holds a boxed java.lang.Long, because an object array also carries
+  the depot name; each comparison unboxes it with (long ...). The key fn is hinted
+  ^long, so Clojure compiles it with a primitive return (it implements IFn$OL).
+  Clojure 1.12 wraps the fn in a lambda adapter for ToLongFunction; whether that
+  adapter calls the primitive path or reboxes is not verified here. With the brief's
+  16 depots per search, either way does not affect run time."
   ^PriorityQueue []
-  (PriorityQueue. 16 (reify Comparator
-                       (compare [_ x y]
-                         (Long/compare (long (aget ^objects x 0))
-                                       (long (aget ^objects y 0)))))))
+  (PriorityQueue. 16 (Comparator/comparingLong
+                       (fn ^long [^objects entry] (long (aget entry 0))))))
 
 (defn- relax-neighbors!
   [^HashMap dist ^PriorityQueue pq neighbors ^long d]
