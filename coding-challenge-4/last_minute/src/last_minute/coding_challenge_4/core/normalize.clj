@@ -1,0 +1,167 @@
+(ns last-minute.coding-challenge-4.core.normalize
+  "Name normalization (AC-01) and exact whole-number JSON intake (AC-04)."
+  (:require [clojure.string :as str]
+            [last-minute.coding-challenge-4.core.domain :as domain]
+            [malli.core :as m])
+  (:import [java.math BigDecimal BigInteger]
+           [java.text Normalizer Normalizer$Form]
+           [java.time LocalDate]
+           [java.util Locale]
+           [java.util.regex Pattern]
+           [last_minute.coding_challenge_4.core.domain WeightGrams]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:private ^Pattern multi-space-re #"\s+")
+
+;; Longest prefixes first so "thành phố" / "thị trấn" / "thị xã" match before abbreviations.
+;; A prefix counts only when followed by a dot, a space, or both.
+(def ^:private ^Pattern leading-prefix-re
+  (Pattern/compile
+   "^(?:thành phố|thị trấn|thị xã|phường|huyện|tỉnh|quận|tp|tx|tt|xã|q|h|p|x)(?:\\.\\s*|\\s+)"))
+
+;; Intake shape schemas only; administrative membership and rejection precedence live in core.pricing.
+(def AddressSchema
+  [:map
+   [:province [:maybe :string]]
+   [:district [:maybe :string]]
+   [:ward [:maybe :string]]])
+
+(def DimensionsSchema
+  [:or
+   [:= :dims/absent]
+   [:= :dims/invalid]
+   [:map
+    [:length-cm [:int {:min 1}]]
+    [:width-cm [:int {:min 1}]]
+    [:height-cm [:int {:min 1}]]]])
+
+(def ParsedOrderSchema
+  [:map
+   [:order-id :string]
+   [:created-at [:fn {:error/message "expected LocalDate"} #(instance? LocalDate %)]]
+   [:from AddressSchema]
+   [:to AddressSchema]
+   [:weight [:maybe domain/WeightGramsSchema]]
+   [:dimensions DimensionsSchema]])
+
+(defn- valid-dimensions-value? [v]
+  (or (= :dims/absent v)
+      (= :dims/invalid v)
+      (and (map? v)
+           (int? (:length-cm v)) (pos? (long (:length-cm v)))
+           (int? (:width-cm v)) (pos? (long (:width-cm v)))
+           (int? (:height-cm v)) (pos? (long (:height-cm v))))))
+
+(defn normalize-name
+  "Normalizes an administrative name in the brief's four steps:
+  Unicode NFC, trim and collapse spaces, lowercase, and strip at most one leading prefix.
+
+  Hot path (2-6 calls per order across 1,000,000 orders): uses Normalizer/isNormalized to
+  skip allocation on already-NFC input, Locale/ROOT for locale-independent lowercasing, and
+  a precompiled Pattern matcher for prefix stripping; uses clojure.string for trim/collapse."
+  ^String [^String s]
+  {:post [(or (nil? %) (string? %))]}
+  (when (some? s)
+    (let [nfc (if (Normalizer/isNormalized s Normalizer$Form/NFC)
+                s
+                (Normalizer/normalize s Normalizer$Form/NFC))
+          collapsed (-> nfc str/trim (str/replace multi-space-re " "))
+          lowered (.toLowerCase ^String collapsed Locale/ROOT)
+          matcher (.matcher leading-prefix-re lowered)]
+      (if (.find matcher)
+        (str/trim (.substring lowered (.end matcher)))
+        lowered))))
+
+(m/=> normalize-name [:=> [:cat [:maybe :string]] [:maybe :string]])
+
+(defn parse-pos-whole
+  "Returns a positive Long (1..Long/MAX_VALUE) if v is a JSON whole number > 0
+  (including exact .0 decimals), otherwise nil. Values above Long/MAX_VALUE return nil
+  (signed 64-bit long domain). Never returns zero, a negative number, or a non-integer."
+  [v]
+  {:post [(or (nil? %) (and (int? %) (pos? (long %))))]}
+  (cond
+    (instance? Long v)
+    (let [n (long v)] (when (> n 0) n))
+
+    (instance? Integer v)
+    (let [n (long v)] (when (> n 0) n))
+
+    (instance? BigDecimal v)
+    (let [^BigDecimal bd v
+          stripped (.stripTrailingZeros bd)]
+      (when (<= (.scale stripped) 0)
+        (try
+          (let [n (.longValueExact stripped)]
+            (when (> n 0) n))
+          (catch ArithmeticException _ nil))))
+
+    (instance? BigInteger v)
+    (try
+      (let [n (.longValueExact ^BigInteger v)]
+        (when (> n 0) n))
+      (catch ArithmeticException _ nil))
+
+    (instance? clojure.lang.BigInt v)
+    (try
+      (let [n (.longValueExact (.toBigInteger ^clojure.lang.BigInt v))]
+        (when (> n 0) n))
+      (catch ArithmeticException _ nil))
+
+    :else nil))
+
+(m/=> parse-pos-whole [:=> [:cat :any] [:maybe [:int {:min 1}]]])
+
+(defn parse-address
+  "Raw 3-field projection for structured addresses (extension seam for upstream address-nlp).
+  Does not normalize or validate names; normalization and mapping run later in core.pricing.
+  Always returns a 3-key map with :province, :district, and :ward (never nil)."
+  [raw-addr]
+  {:post [(map? %) (contains? % :province) (contains? % :district) (contains? % :ward)]}
+  {:province (:province raw-addr)
+   :district (:district raw-addr)
+   :ward (:ward raw-addr)})
+
+(m/=> parse-address [:=> [:cat [:maybe :map]] AddressSchema])
+
+(defn parse-dimensions
+  "Parses optional parcel dimensions into a closed union:
+  :dims/absent (all three omitted/nil), :dims/invalid (partial or non-positive/fractional),
+  or {:length-cm pos-int :width-cm pos-int :height-cm pos-int}. Never returns nil."
+  [raw]
+  {:post [(valid-dimensions-value? %)]}
+  (let [l (:length_cm raw)
+        w (:width_cm raw)
+        h (:height_cm raw)]
+    (if (and (nil? l) (nil? w) (nil? h))
+      :dims/absent
+      (let [pl (parse-pos-whole l)
+            pw (parse-pos-whole w)
+            ph (parse-pos-whole h)]
+        (if (and pl pw ph)
+          {:length-cm pl :width-cm pw :height-cm ph}
+          :dims/invalid)))))
+
+(m/=> parse-dimensions [:=> [:cat :map] DimensionsSchema])
+
+(defn parse-order
+  "Returns a parsed intake map for `raw` matching ParsedOrderSchema.
+  Requires string :order_id and parseable ISO :created_at (malformed dates throw; invalid
+  IDs fail :post while *assert* is enabled). Invalid weight becomes nil and missing/invalid
+  dimensions become :dims/absent or :dims/invalid for later precedence checks."
+  [raw]
+  {:post [(map? %)
+          (string? (:order-id %))
+          (instance? LocalDate (:created-at %))
+          (or (nil? (:weight %)) (instance? WeightGrams (:weight %)))
+          (valid-dimensions-value? (:dimensions %))]}
+  (let [w (parse-pos-whole (:weight_g raw))]
+    {:order-id (:order_id raw)
+     :created-at (LocalDate/parse ^String (:created_at raw))
+     :from (parse-address (:from raw))
+     :to (parse-address (:to raw))
+     :weight (when w (domain/weight-grams w))
+     :dimensions (parse-dimensions raw)}))
+
+(m/=> parse-order [:=> [:cat :map] ParsedOrderSchema])
