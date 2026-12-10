@@ -1,6 +1,6 @@
 # Extension proposal: Real geography and vehicle-aware routing
 
-> **Not part of the submission.** Proposal for later (part of [the extensions guide](README.md)). Nothing here enters `src/`, `test/`, or `run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays untouched. Upstream free-text parsing lives in [Vietnamese address parsing](address-nlp.md), parcel-to-vehicle sizing and tour batching live in [vehicle fit and multi-stop tours](vehicle-fit.md), and day-level transit feedback lives in [promise accuracy and lane transit learning](promise-accuracy.md).
+> **Post-baseline extension slice (isolated from `./run.sh`).** Part of [the extensions guide](README.md). After the judged baseline passed all acceptance checks, the team built a tested in-process routing slice under `src/last_minute/coding_challenge_4/ext/` (`ext.routing-graphhopper`, `ext.routing-cache`, `ext.routing-address`, `ext.routing-promise`, and `ext.routing-demo`). Tests live in `test/last_minute/coding_challenge_4/ext_vehicle_fit_and_routing_test.clj` and `test-ext/last_minute/coding_challenge_4/ext_routing_graphhopper_test.clj`, wired behind `mise exec -- bb ext:fetch-osm`, `mise exec -- bb test:routing`, and `mise exec -- bb ext:routing-demo`. GraphHopper lives in the `:ext-routing` alias in `deps.edn`, so the judged uberjar and the `1,000,000`-order SHA-256 baseline stay unchanged. Upstream free-text parsing lives in [Vietnamese address parsing](address-nlp.md), parcel-to-vehicle sizing and tour batching live in [vehicle fit and multi-stop tours](vehicle-fit.md), and day-level transit feedback lives in [promise accuracy and lane transit learning](promise-accuracy.md).
 
 ## Business requirement
 
@@ -31,10 +31,11 @@ Keep the thin `(fn [from-depot to-depot] -> DistanceKm or nil)` lookup boundary 
 
 ## Open questions for Thomas and Grace
 
+Commercial map APIs and paid map data are out of scope for cost and offline-determinism reasons; this extension uses free OpenStreetMap data and open-source GraphHopper only. Two-leg split policy (truck linehaul plus motorbike last mile) is tracked separately in `split-linehaul-last-mile.md`.
+
 - Should the quote engine build street-level last-mile routing at all? National Vietnamese parcel carriers (Giao Hàng Nhanh (GHN) and Giao Hàng Tiết Kiệm (GHTK)) price from administrative ward tables and leave street routing to dispatch.
-- Should production pay for a commercial Vietnam map API (such as Vietmap Route v4) with managed alley and ban rules? The alternative is offline OpenStreetMap plus an internal ban-polygon overlay and human review for the `52–53%` untagged alleys (`observed`).
-- Which arrival-time percentile fits the customer promise: `p50` (`49.66%` late, `3.7 min` slack) or `p90` (`9.86%` late, `12.0 min` slack, `observed` on synthetic trips)? Should day-level promises in [promise accuracy](promise-accuracy.md) use the same target?
-- When a truck order lands inside an active ban zone (`33/50` Hanoi sample pairs blocked in our prototype, `observed`), should the engine reject (`NO_ROUTE`), slip pickup to the next open window, or split the trip into truck linehaul plus motorbike last mile (see [vehicle fit](vehicle-fit.md))?
+- Which arrival-time percentile fits the internal Service Level Objective (SLO): `p50` (`50.32%` on-time, unusable error budget), `p90` (`90.33%` on-time, `100` late parcels per `1,000`-order hub-day), or `p95` (`95.41%` on-time, `50` late parcels per `1,000`-order hub-day)? Should customer-facing Service Level Agreement (SLA) terms add a grace window (for example `+10 min`) with a fixed fee credit, and should day-level promises in [promise accuracy](promise-accuracy.md) share the same target percentile?
+- When a truck order lands inside an active Hanoi ban window (`45/50` seeded pairs rejected at `50 m`, `observed`), should the minimal engine reject (`NO_ROUTE`) or slip pickup to the next open window?
 
 ## What production routing systems do
 
@@ -157,5 +158,59 @@ The linehaul seam in `core.routes/make-route-resolver` (`src/last_minute/coding_
 The harder seam is the vehicle-distance dependency cycle. In `core.pricing/evaluation-stages`, `stage-route` runs before `stage-price-and-check-order-day-limit`, where `vehicle` is picked from `distance_km <= motorbike_max_km` (`observed`). Street-level routing breaks that order because the router needs the vehicle profile and departure hour before computing distance (see [vehicle fit](vehicle-fit.md)).
 
 Pinning `.osm.pbf` snapshots and ban-zone GeoJSON files in the data folder keeps quoting offline, deterministic, and immune to vendor outages while keeping customer street addresses inside the trust boundary. Every `--trace` entry must record the map snapshot digest, profile name, snap distance, and time bucket so operations can reproduce any quoted detour.
+
+### Implemented minimal `ext.routing-*` demo and seed-data extension
+
+Last-mile routing is treated here as a minimal viable demo whose purpose is to show how to extend the challenge's ward-level seed dataset (`mapping.csv` and `roads.json`) while keeping the work inside an 8-hour box. Extending the seed data required three small additions using free tools only: a 12-ward central Hanoi centroid table (`ext.routing-address`, reusing `core.normalize/normalize-name`), a pinned free Geofabrik OpenStreetMap extract (`bb ext:fetch-osm`, SHA-256 verified and gitignored in `data-ext/`), and an in-process GraphHopper `11.1` adapter (`ext.routing-graphhopper`, isolated behind the `:ext-routing` alias in `deps.edn` with two vehicle profiles, one Hanoi peak ban window, a `50 m` snap guard, and a ward-keyed cache). Building, testing, and measuring this minimal slice took roughly `2` hours (`observed`), well inside an 8-hour budget.
+
+The challenge brief stops at ward granularity, and no `address-nlp` parser exists in `src/`. Every ward lookup in `ext.routing-address` returns explicit limitations (`:no-house-number-or-street-side`, `:no-alley-width-or-ngo-entry`, `:no-exact-ban-boundary-side`). The `50 m` silent-snap guard already paid for itself during test-driven development: the initial Hoàn Kiếm coordinate landed inside Hoàn Kiếm Lake (`observed`).
+
+Runnable spike measurements in [dev/spikes/routing-inprocess-and-cache/bench_routing.clj](../../dev/spikes/routing-inprocess-and-cache/bench_routing.clj) on the central Hanoi extract (`51,965` nodes, `14,922` ways, 18-core host at load average `1.22`, `observed`):
+
+- **In-process GraphHopper `11.1` vs localhost HTTP**: opening and loading the three turn-cost profiles (`vn_motorbike`, `vn_truck`, `vn_truck_ban`) took `618.6 ms`. Across `7` warmed runs of `500` uncached `vn_motorbike` routes (`480` ok and `20` snap-rejected per pass, `1,348.8 km` routed), median runtime was `126.26 ms` (`0.253 ms/route`, `3,960 routes/s`, range `123.80–134.73 ms`). Single-core graph search and `road_class` path-detail extraction bound that rate. Removing localhost HTTP and JSON serialization cut per-route latency by `8.2x` relative to Experiment 2 (`2.08 ms/route`). Even at that speed, `1,000,000` uncached calls would still take `~253 s` (`inferred`), so caching remains mandatory.
+- **Cache key design on `1,000` cold seeded Hanoi hub-day orders** (`30` shops to `250` customer spots across `12` wards):
+
+| Cache key mode | Hit rate | Entries | Total time | p50 latency | p99 latency | Distance error vs `:exact` (p50 / p95) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `:exact` | `4.1%` | `959` | `451.8 ms` | `321.0 µs` | `2,766.2 µs` | `0 m` / `0 m` |
+| `:cell-100m` | `6.0%` | `940` | `461.6 ms` | `318.8 µs` | `3,088.2 µs` | `0 m` / `0 m` |
+| `:cell-250m` | `23.4%` | `766` | `373.5 ms` | `245.0 µs` | `2,733.3 µs` | `0 m` / `335 m` |
+| `:ward` | `72.0%` | `280` | `200.9 ms` | `0.6 µs` | `2,668.0 µs` | `222 m` / `970 m` |
+
+- On `5,000` ward-keyed hub-day orders in `bb ext:routing-demo`, cache hit rate reached `92.16%` (`4,608/5,000`, `392` entries) in `550.0 ms` total (`0.3 µs` p50, `2,757.8 µs` p99 on remaining misses, `observed`).
+- **Silent-snap threshold sweep (`50` seeded Hanoi pairs)**: at `25 m`, `vn_motorbike` falsely rejected `17/50` (`34%`) of block-interior points. At `50 m`, `vn_motorbike` kept `48/50` (`96%`) while `vn_truck_ban` rejected `45/50` (`90%`). At `100 m`, `vn_truck_ban` dropped to `37/50`, letting `8` banned drops snap `50–100 m` onto boundary streets. Keep `50 m` as the default threshold.
+
+### Last-mile SLI, SLO, SLA, and regime sensitivity (`ext.routing-promise`)
+
+The promise percentile refines non-functional requirements into explicit reliability targets beside the brief's `promised_date` (never replacing it):
+
+- **Service Level Indicator (SLI)**: share of delivered last-mile parcels whose actual arrival time is `<= promised_eta_min` (`delivered_on_time / total_delivered`).
+- **Internal SLO and error budget**: the daily on-time target operations manages against. On a `1,000`-parcel hub-day, a `90%` SLO (`p90`) gives an error budget of `100` late parcels/day, and a `95%` SLO (`p95`) gives `50` late parcels/day. Exceeding the budget triggers operational action (re-calibrating buffers or flagging ban-window delays).
+- **Customer-facing SLA**: a looser commercial promise with explicit breach compensation. Below, we model an illustrative SLA at `promised_eta + 10 min` grace with a `15,000 VND` shipping-fee credit per breach (delegated illustrative figure; Thomas and Grace own any real SLA terms).
+
+We evaluated `10,000` held-out synthetic Hanoi trips (`seed=42`) grounded in real GraphHopper central Hanoi base route durations (`ext.routing-demo`), calibrated on `10,000` separate training trips (`seed=101`). Explicit regime assumptions in `ext.routing-promise`: `normal` (`50%` of hub-day, log-normal median `1.28x`, sigma `0.18`, `+2.0 min` curb handover), `rush-hour` (`25%`, `1.78x`, sigma `0.26`, `+3.5 min`), `rain` (`15%`, `1.58x`, sigma `0.28`, `+5.0 min`), and `ban-window` (`10%`, `1.65x`, sigma `0.22`, `+11.5 min` detour/delay).
+
+**SLO candidates on `10,000` held-out mixed hub-day trips (`observed`):**
+
+| Promise policy | Mean promise | SLI (on-time) | Late rate | Early slack | p90 lateness | Error budget / `1k` | Projected late / `1k` | SLA (`+10 m`) breaches / `1k` | Illustrative SLA credit / day |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Naive `2.04x` (no fixed stop term) | `9.6 min` | `40.91%` | `59.09%` | `2.2 min` | `9.9 min` | `100` | `591` | `58` | `870,000 VND` |
+| Calibrated `p50` (`1.45x + 3.0 m`) | `9.8 min` | `50.32%` | `49.68%` | `1.8 min` | `9.6 min` | `500` | `497` | `38` | `570,000 VND` |
+| Calibrated `p90` (`1.45x + 11.2 m`) | `18.0 min` | `90.33%` | `9.67%` | `8.0 min` | `4.5 min` | `100` | `97` | `1` | `15,000 VND` |
+| Calibrated `p95` (`1.45x + 12.7 m`) | `19.5 min` | `95.41%` | `4.59%` | `9.1 min` | `4.5 min` | `50` | `46` | `0` | `0 VND` |
+
+**Regime sensitivity under the calibrated `p90` promise (`1.45x + 11.2 min`, `10,000` trips per regime, `observed`):**
+
+| Operating regime | SLI (on-time) | Late rate | Burn of `100/1k` budget | p90 lateness | SLA (`+10 m`) breaches / `1k` | Illustrative credit / day |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `normal` | `100.00%` | `0.00%` | `0.0x` | `0.0 min` | `0` | `0 VND` |
+| `rush-hour` | `96.28%` | `3.72%` | `0.4x` | `5.6 min` | `0` | `0 VND` |
+| `rain` | `96.24%` | `3.76%` | `0.4x` | `5.3 min` | `0` | `0 VND` |
+| `ban-window` | `20.08%` | `79.92%` | `8.0x` | `4.4 min` | `3` | `45,000 VND` |
+| `mixed-hub-day` | `90.33%` | `9.67%` | `1.0x` | `4.5 min` | `1` | `15,000 VND` |
+
+Two operational lessons stand out (`observed`). First, a purely multiplicative factor (`2.04x`) fails on short central Hanoi legs (`40.91%` SLI) because fixed curb and handover time dominates short rides; adding a calibrated additive buffer (`1.45x + 11.2 min`) restores `90.33%` SLI and cuts illustrative SLA credit exposure by `97.4%` versus `p50`. Second, a single mixed-day `p90` buffer absorbs rush-hour and rain (`0.4x` budget burn), whereas a truck-ban detour burns `8.0x` of the daily error budget.
+
+**Recommendation and connection to [promise-accuracy.md](promise-accuracy.md):** start with `p90` (`>= 90%` SLI, `100` late parcels per `1,000`-order hub-day) as the internal SLO, separate the customer-facing SLA behind an explicit grace window, and add a regime-specific buffer for active truck-ban windows rather than padding normal hours. This mirrors the day-level `ewma-p90-round` recommendation in [promise-accuracy.md](promise-accuracy.md): both minute-level last-mile promises and day-level linehaul promises rely on a `p90` calibrated target paired with explicit overrides when step-change shocks (storms or truck bans) arrive.
 
 </details>

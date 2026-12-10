@@ -1,6 +1,6 @@
 # Extension proposal: Vehicle fit and multi-stop tours
 
-> **Not part of the submission.** Proposal for later (part of [the extensions guide](README.md)). Nothing here enters `src/`, `test/`, or `run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays untouched. Street-level alley access, truck-ban windows, and arrival-time percentiles live in [real geography and vehicle-aware routing](geography.md), upstream address resolution lives in [Vietnamese address parsing](address-nlp.md), and day-level transit calibration lives in [promise accuracy and lane transit learning](promise-accuracy.md).
+> **Post-baseline extension slice (isolated from `./run.sh`).** Part of [the extensions guide](README.md). After the judged baseline passed all acceptance checks, the team built the pure Extensible Data Notation (EDN) vehicle-fit gate under `src/last_minute/coding_challenge_4/ext/vehicle_fit.clj` (tested in `test/last_minute/coding_challenge_4/ext_vehicle_fit_and_routing_test.clj`, demonstrated by `mise exec -- bb ext:routing-demo`). Extension code never enters `./run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays untouched. Street-level alley access, truck-ban windows, and arrival-time percentiles live in [real geography and vehicle-aware routing](geography.md), upstream address resolution lives in [Vietnamese address parsing](address-nlp.md), and day-level transit calibration lives in [promise accuracy and lane transit learning](promise-accuracy.md).
 
 ## Business requirement
 
@@ -30,9 +30,10 @@ Read vehicle names from `fees.json` and `capacity.json` rather than hardcoding t
 
 ## Open questions for Thomas and Grace
 
-- Where should Mini Delivery/works set the hard motorbike carry limit (`20 kg` vs `30 kg` vs `50 kg`)? National parcel carriers cap standard motorbike orders at `20 kg` (Giao Hàng Tiết Kiệm (GHTK) Express, Giao Hàng Nhanh (GHN) standard), while on-demand couriers set `30 kg` standard and `50–80 kg` bulky with surcharges (`opened`). Should dimensions (`50 × 40 × 50 cm` or Road Traffic Law overhang limits) also trigger an automatic upgrade to van or truck?
-- Should the engine split a heavy parcel's trip into truck linehaul plus motorbike or hand-cart last mile? In our `120`-parcel hub-day prototype, `2–6` heavy parcels landed inside truck-blocked alleys (`observed`); operations must choose between a two-leg micro-hub split, curb-side handover at the alley entrance, or rejection.
-- Is a third vehicle tier (`van` under `950 kg` payload) worth adding to `fees.json` and `capacity.json`? Ho Chi Minh City Decision `23/2019/QĐ-UBND` exempts cargo vans under `950 kg` from inner-city peak truck bans (`reported`), and Hanoi Decision `01/2026/QĐ-UBND` separates `< 2 tonne` trucks from `>= 2 tonne` trucks (`opened`).
+Two-leg split policy (truck linehaul plus motorbike last mile) is analysed separately in [split linehaul and last mile](split-linehaul-last-mile.md), and the minimal demo keeps only the two baseline vehicles (motorbike and truck) with no van tier or tour solver.
+
+- Where should Mini Delivery/works set the hard motorbike carry limit (`20 kg` vs `30 kg` vs `50 kg`)? National parcel carriers cap standard motorbike orders at `20 kg` (Giao Hàng Tiết Kiệm (GHTK) Express, Giao Hàng Nhanh (GHN) standard), while on-demand couriers set `30 kg` standard and `50–80 kg` bulky with surcharges (`opened`). Should dimensions (`50 × 40 × 50 cm` or Road Traffic Law overhang limits) also trigger an automatic upgrade to truck?
+- When a heavy parcel lands inside a truck-blocked alley (`2–6` heavy parcels per `120`-parcel hub-day in our prototype, `observed`), should the minimal gate reject it or flag it for curb-side handover at the alley entrance?
 
 ## What Vietnamese carriers and law publish
 
@@ -107,5 +108,15 @@ In `src/last_minute/coding_challenge_4/core/pricing.clj`, `stage-price-and-check
 Adding a third vehicle tier (`:vehicle/van`) touches `core.domain/wire->vehicle`, `shell.data/fees-schema` (`[:enum "motorbike" "van" "truck"]`), `shell.data/load-rules` (`fuel-cfg` and `cap-boards`), and `core.dispatch/hub-slot` (keyword lookup instead of a binary `if`).
 
 Per [ADR 0009](../decisions/0009-where-business-rules-live.md), storing the vehicle-fit policy table (`vehicle`, `max_actual_g`, `max_chargeable_g`, `max_side_cm`, `max_sum_cm`, `allowed_in_alley?`, `ban_class`) as plain Extensible Data Notation (EDN) data loaded once at startup keeps online quoting deterministic and sub-microsecond. Multi-stop tour optimization (`ortools-cvrptw` or JVM `jsprit`) runs offline per hub-day after pickup cut-off so solver time (`~2 s` per hub-day) never enters the `1,000,000`-order quoting loop.
+
+### Implemented minimal `ext.vehicle-fit` EDN gate
+
+To fit inside an 8-hour box alongside the minimal Hanoi routing demo, `src/last_minute/coding_challenge_4/ext/vehicle_fit.clj` implements only the two baseline vehicles (`:vehicle/motorbike` and `:vehicle/truck`) with no van tier, no tour solver, and no split-leg routing. It evaluates chargeable weight, actual weight, orientation-independent dimensions, road access (`:main` or `:alley`), departure hour/minute, ban-zone membership, and linehaul distance against an EDN policy table (`default-policy` or `load-policy-edn`).
+
+Delegated defaults in `default-policy` (pending confirmation by Thomas and Grace):
+
+- **Motorbike**: `<= 20,000 g` chargeable and actual weight, `<= 50 × 40 × 50 cm` dimensions, `<= 25 km` single-leg linehaul, allowed in alleys, exempt from truck bans.
+- **Truck**: `<= 5,000,000 g`, `<= 400 × 200 × 200 cm` on main roads; enforces Hanoi Decision `01/2026/QĐ-UBND` ban windows (`06:00–09:00` and `16:00–19:30` for `< 2 t`, `06:00–21:00` for `>= 2 t`).
+- **Flagging**: parcels that cannot finish on a single motorbike or truck leg (heavy parcels in alleys, alleys beyond motorbike range, or trucks inside an active ban window) return `:decision :flag` with an explicit reason keyword rather than assigning an illegal vehicle.
 
 </details>
