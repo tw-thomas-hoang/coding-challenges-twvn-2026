@@ -1,0 +1,49 @@
+{
+  "evidence_kind": "NEW scaled run; not historical 1M evidence",
+  "input_selection": "first 1000 decompressed lines in original order, before deduplication or rejection",
+  "input_lines": 1000,
+  "orders": "../load/orders-1m.jsonl.gz",
+  "orders_prefix_sha256": "d983b211b72c3941ef8bd87892d3c8b4c53c2c6d86d39275b071cda52c1c77f1",
+  "orders_full_gzip_sha256": null,
+  "data": "../load/data",
+  "data_sha256": {
+    "fees.json": "72fe29e045d8f66c6ffd1c90c262573e0d298215ebef825a3e0c2df3fcbda6f8",
+    "roads.json": "5ddfc35da0ea7165262a970b6d67479ab1cc7c3b164270c3a538f37eb0a86589",
+    "capacity.json": "041ddaab30d8dfafac38ea22bacfa10f0d7ed7ec3be0c7d5cdcd77605b1c6427",
+    "regions.json": "60a2f8dc14d90628e07d74e5794d617d370bb583aa9bd26a019f0891f456f8e8",
+    "provinces.json": "8de8716fcb7a1f37ea86aa592e79bfdc2b620b9f20a4e7e18a9c93d0d01446cd",
+    "mapping.csv": "06894da54c641019ce769232c23e39780c7e4ad50b6fa0f3406e762610f2890b"
+  },
+  "source_sha256": {
+    "split_leg_experiment.py": "a8c9d503b3be74acaa521ce8d6c351bc3ea48b8224d4dcf28d2a99786ac91096",
+    "split_leg_rule_c.py": "6c3cf4b48038a7f2ef1f6bc075d1cf133b35ec5b50c2a2d6c906218f8f07cfab"
+  },
+  "runner_sha256": "00df00af971223bed29af4560e303687fcd375b39da8fa9230b2485e1db61ca5",
+  "python": "3.14.7",
+  "os": "Darwin",
+  "architecture": "arm64",
+  "overlay_hash": "blake2b(f'{salt}:{order_id}'.encode(), digest_size=4), big-endian integer / 2**32",
+  "overlay_salts": [
+    "alley",
+    "ban"
+  ],
+  "prng_seed": null,
+  "capacity_policy": "unchanged full-load boards and fixed historical right-sized destination caps; no rescaling",
+  "runs": {
+    "split_leg_experiment.py": {
+      "exit_code": 0,
+      "wall_seconds_including_child_startup": 0.04860145802376792,
+      "stdout": "split_leg_experiment.stdout.txt",
+      "stdout_sha256": "81ff5faecb716239f5122abfeaacf4a15b68ec5d98a5ab8921c718f711402fad",
+      "stderr": "split_leg_experiment.stderr.txt"
+    },
+    "split_leg_rule_c.py": {
+      "exit_code": 0,
+      "wall_seconds_including_child_startup": 0.04561495903180912,
+      "stdout": "split_leg_rule_c.stdout.txt",
+      "stdout_sha256": "7e7c3390f43a7e79765d6c07ec32c013913abb802e91a293278690d9234967e5",
+      "stderr": "split_leg_rule_c.stderr.txt"
+    }
+  },
+  "status": "complete"
+}

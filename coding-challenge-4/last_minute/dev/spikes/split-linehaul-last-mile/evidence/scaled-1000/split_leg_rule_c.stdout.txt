@@ -1,0 +1,3 @@
+Rule C dest slip (shared moto):     n=301, mean=0.00, p50=0, p90=0, p99=0, max=0 | max: {'Hà Nội': 0, 'Hồ Chí Minh': 0, 'Đồng Nai': 0, 'Đà Nẵng': 0}
+Rule C dest slip (dedicated cap):   n=301, mean=0.00, p50=0, p90=0, p99=0, max=0 | max: {'Hà Nội': 0, 'Hồ Chí Minh': 0, 'Đồng Nai': 0, 'Đà Nẵng': 0}
+Rule A dest slip (right-sized 7d):  n=634, mean=0.00, p50=0, p90=0, p99=0, max=0 | max: {'Hà Nội': 0, 'Đồng Nai': 0, 'Hồ Chí Minh': 0, 'Đà Nẵng': 0}

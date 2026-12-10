@@ -1,0 +1,31 @@
+COLD jdk ms: 1018 1019 998 1003 1000
+BURST jdk {:rps 18740.626734983798, :errors 19, :run 1, :n 5000, :conc 256, :error-rate 0.0038, :max-ms 44.635333, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 19}, :p99-ms 36.350416, :wall-ms 266.800042, :workload "preview", :p50-ms 9.396792}
+BURST jdk {:rps 16550.16728081579, :errors 19, :run 2, :n 5000, :conc 256, :error-rate 0.0038, :max-ms 26.815167, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 19}, :p99-ms 24.914375, :wall-ms 302.11175, :workload "preview", :p50-ms 14.688334}
+BURST jdk {:rps 17681.279921543777, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 25.48425, :error-sample {}, :p99-ms 21.576, :wall-ms 282.784958, :workload "preview", :p50-ms 13.616167}
+BURST jdk {:rps 6638.342708215545, :errors 1305, :run 1, :n 5000, :conc 256, :error-rate 0.261, :max-ms 294.67875, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 1222, "ConnectException: Connection reset by peer" 83}, :p99-ms 191.257917, :wall-ms 753.200041, :workload "holds", :p50-ms 23.433666}
+BURST jdk {:rps 3909.6536375522614, :errors 966, :run 2, :n 5000, :conc 256, :error-rate 0.1932, :max-ms 516.945375, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 966}, :p99-ms 461.509042, :wall-ms 1278.885667, :workload "holds", :p50-ms 52.167458}
+BURST jdk {:rps 2191.8186533082626, :errors 257, :run 3, :n 5000, :conc 256, :error-rate 0.0514, :max-ms 539.20175, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 257}, :p99-ms 266.184209, :wall-ms 2281.210625, :workload "holds", :p50-ms 113.837458}
+COLD jetty ms: 1842 1997 1832 1813 1828
+BURST jetty {:rps 21673.583581355346, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 46.39925, :error-sample {}, :p99-ms 31.905625, :wall-ms 230.695583, :workload "preview", :p50-ms 10.1715}
+BURST jetty {:rps 32955.3627849918, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 40.250541, :error-sample {}, :p99-ms 17.560708, :wall-ms 151.720375, :workload "preview", :p50-ms 6.367666}
+BURST jetty {:rps 33149.02475569169, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 21.011875, :error-sample {}, :p99-ms 14.621375, :wall-ms 150.834, :workload "preview", :p50-ms 6.89025}
+BURST jetty {:rps 6720.165157789552, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 627.129709, :error-sample {}, :p99-ms 205.200792, :wall-ms 744.029333, :workload "holds", :p50-ms 18.995625}
+BURST jetty {:rps 2887.5067094972155, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 1728.271792, :error-sample {}, :p99-ms 502.375958, :wall-ms 1731.597708, :workload "holds", :p50-ms 47.226792}
+BURST jetty {:rps 1569.2100077036096, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 2366.805417, :error-sample {}, :p99-ms 822.078417, :wall-ms 3186.316666, :workload "holds", :p50-ms 105.177584}
+Downloading: ring/ring-core/1.15.5/ring-core-1.15.5.pom from clojars
+Downloading: commons-io/commons-io/2.21.0/commons-io-2.21.0.pom from central
+Downloading: org/apache/commons/commons-parent/91/commons-parent-91.pom from central
+Downloading: org/ring-clojure/ring-websocket-protocols/1.15.5/ring-websocket-protocols-1.15.5.pom from clojars
+Downloading: org/apache/apache/35/apache-35.pom from central
+Downloading: org/ring-clojure/ring-core-protocols/1.15.5/ring-core-protocols-1.15.5.pom from clojars
+Downloading: commons-io/commons-io/2.21.0/commons-io-2.21.0.jar from central
+Downloading: org/ring-clojure/ring-core-protocols/1.15.5/ring-core-protocols-1.15.5.jar from clojars
+Downloading: org/ring-clojure/ring-websocket-protocols/1.15.5/ring-websocket-protocols-1.15.5.jar from clojars
+Downloading: ring/ring-core/1.15.5/ring-core-1.15.5.jar from clojars
+COLD httpkit ms: 1659 2046 2019 2402 1870
+BURST httpkit {:rps 24050.90128900661, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 42.983042, :error-sample {}, :p99-ms 33.502125, :wall-ms 207.892417, :workload "preview", :p50-ms 8.267958}
+BURST httpkit {:rps 25984.644852242032, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 43.485625, :error-sample {}, :p99-ms 24.5575, :wall-ms 192.421333, :workload "preview", :p50-ms 8.248417}
+BURST httpkit {:rps 28912.931597786424, :errors 86, :run 3, :n 5000, :conc 256, :error-rate 0.0172, :max-ms 22.752542, :error-sample {"ConnectException: Connection reset by peer" 86}, :p99-ms 16.866334, :wall-ms 172.933, :workload "preview", :p50-ms 7.79025}
+BURST httpkit {:rps 5998.820032099687, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 158.804084, :error-sample {}, :p99-ms 119.988958, :wall-ms 833.49725, :workload "holds", :p50-ms 37.01625}
+BURST httpkit {:rps 2645.5320403030933, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 380.648291, :error-sample {}, :p99-ms 201.047834, :wall-ms 1889.979, :workload "holds", :p50-ms 87.472958}
+BURST httpkit {:rps 1433.9699497320428, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 765.605917, :error-sample {}, :p99-ms 379.746041, :wall-ms 3486.823417, :workload "holds", :p50-ms 169.474167}

@@ -1,0 +1,7 @@
+Sliced hanoi -> hanoi-center.osm.pbf: 51,965 nodes, 14,922 ways, 0.79 MB in 22.2s
+Sliced hcmc -> hcmc-center.osm.pbf: 44,119 nodes, 12,730 ways, 0.71 MB in 22.1s
+MATCH hanoi-center 9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93
+MATCH hcmc-center 7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea
+real 47.85
+user 63.40
+sys 1.61

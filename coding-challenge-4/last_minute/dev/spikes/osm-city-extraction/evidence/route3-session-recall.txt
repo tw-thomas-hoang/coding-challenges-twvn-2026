@@ -1,0 +1,115 @@
+1. Commands run that created, moved, or checked .map-cache/hcmc-center.osm.pbf, .map-cache/hanoi-center.osm.pbf, or earlier data-ext/ equivalents
+
+Command A (verbatim quote of command):
+cd <workspace>/coding-challenges-twvn-2026/coding-challenge-4/last_minute && ls -la src/last_minute/coding_challenge_4/ext/ test/last_minute/coding_challenge_4/ test-ext/last_minute/coding_challenge_4/ data-ext/ .gh-cache/ 2>&1
+
+Output A (verbatim quote of output seen, data-ext/ section):
+data-ext/:
+total 656600
+drwxr-xr-x@  4 <user>  <group>        128 Dec 10 14:53 .
+drwxr-xr-x@ 23 <user>  <group>        736 Dec 10 16:08 ..
+-rw-r--r--@  1 <user>  <group>     824061 Dec 10 14:53 hanoi-center.osm.pbf
+-rw-r--r--@  1 <user>  <group>  335349899 Dec 10 14:53 vietnam-261209.osm.pbf
+
+Command B (verbatim quote of command — inspected existing Hanoi slicing script; did not run it):
+cat "$TMPDIR/cc4-geo-fit/slice_hanoi.py" && ls -la "$TMPDIR/cc4-geo-fit/sources" "$TMPDIR/cc4-geo-fit/osm"
+
+Output B (verbatim quote of output seen, relevant lines):
+import osmium
+from osmium.osm import WAY, NODE, RELATION
+BASE = Path(os.environ.get("TMPDIR", "/tmp")) / "cc4-geo-fit"
+PBF_IN = BASE / "osm" / "vietnam-latest.osm.pbf"
+HN_OUT = BASE / "osm" / "hanoi_center.osm.pbf"
+HN_BBOX = (21.000, 105.815, 21.045, 105.865)
+
+Command C (verbatim quote of command — tool check):
+uv run --with osmium python3 -c "import osmium; print('osmium ok:', osmium.__version__)" 2>&1
+
+Output C (verbatim quote of output seen):
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import osmium; print('osmium ok:', osmium.__version__)
+                                       ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'osmium' has no attribute '__version__'
+
+Command D (verbatim quote of command — moved data-ext/ to .map-cache/):
+cd <workspace>/coding-challenges-twvn-2026/coding-challenge-4/last_minute && mkdir -p .map-cache && if [ -d data-ext ]; then mv data-ext/* .map-cache/ && rmdir data-ext; fi && mise exec -- bb check:engine 2>&1
+
+Output D (for the mv step):
+no stdout/stderr output from mkdir/mv/rmdir (verbatim: not printed)
+
+Command E (verbatim quote of command — created .map-cache/hcmc-center.osm.pbf and computed SHA-256 of all three files):
+cd <workspace>/coding-challenges-twvn-2026/coding-challenge-4/last_minute && uv run --with osmium python3 -c '
+import time, pathlib, osmium
+from osmium.osm import WAY, NODE, RELATION
+
+pbf_in = pathlib.Path(".map-cache/vietnam-261209.osm.pbf")
+pbf_out = pathlib.Path(".map-cache/hcmc-center.osm.pbf")
+min_lat, min_lon, max_lat, max_lon = 10.755, 106.670, 10.805, 106.715
+
+t0 = time.perf_counter()
+needed_ways, needed_nodes = set(), set()
+for w in (osmium.FileProcessor(str(pbf_in))
+          .with_locations("flex_mem")
+          .with_filter(osmium.filter.EntityFilter(WAY))
+          .with_filter(osmium.filter.KeyFilter("highway"))):
+    for nd in w.nodes:
+        if nd.location.valid() and min_lat <= nd.location.lat <= max_lat and min_lon <= nd.location.lon <= max_lon:
+            needed_ways.add(w.id)
+            for nd2 in w.nodes:
+                needed_nodes.add(nd2.ref)
+            break
+
+if pbf_out.exists():
+    pbf_out.unlink()
+writer = osmium.SimpleWriter(str(pbf_out))
+for obj in osmium.FileProcessor(str(pbf_in)).with_filter(osmium.filter.EntityFilter(NODE)).with_filter(osmium.filter.IdFilter(needed_nodes)):
+    writer.add_node(obj)
+for obj in osmium.FileProcessor(str(pbf_in)).with_filter(osmium.filter.EntityFilter(WAY)).with_filter(osmium.filter.IdFilter(needed_ways)):
+    writer.add_way(obj)
+for rel in osmium.FileProcessor(str(pbf_in)).with_filter(osmium.filter.EntityFilter(RELATION)).with_filter(osmium.filter.KeyFilter("type")):
+    if rel.tags.get("type") == "restriction":
+        if any(m.type == "w" and m.ref in needed_ways for m in rel.members):
+            writer.add_relation(rel)
+writer.close()
+print(f"Sliced HCMC -> {pbf_out.name}: {len(needed_nodes):,} nodes, {len(needed_ways):,} ways, {pbf_out.stat().st_size/1024/1024:.2f} MB in {time.perf_counter()-t0:.1f}s")
+' && shasum -a 256 .map-cache/hanoi-center.osm.pbf .map-cache/hcmc-center.osm.pbf .map-cache/vietnam-261209.osm.pbf
+
+Output E (verbatim quote of output seen):
+Sliced HCMC -> hcmc-center.osm.pbf: 44,119 nodes, 12,730 ways, 0.71 MB in 22.4s
+9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93  .map-cache/hanoi-center.osm.pbf
+7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea  .map-cache/hcmc-center.osm.pbf
+e950bfff45f3f4c2083d8b66be3e16b5fa3f6a2faa5c4d1c097bd8f9b9273ddf  .map-cache/vietnam-261209.osm.pbf
+
+Command F (verbatim quote of command — verified checksums via bb task):
+cd <workspace>/coding-challenges-twvn-2026/coding-challenge-4/last_minute && mise exec -- bb ext:fetch-osm && mise exec -- bb test:routing 2>&1
+
+Output F (verbatim quote of output seen, ext:fetch-osm lines):
+Using existing .map-cache/vietnam-261209.osm.pbf
+SHA-256 verified: .map-cache/vietnam-261209.osm.pbf e950bfff45f3f4c2083d8b66be3e16b5fa3f6a2faa5c4d1c097bd8f9b9273ddf
+SHA-256 verified: .map-cache/hanoi-center.osm.pbf 9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93
+SHA-256 verified: .map-cache/hcmc-center.osm.pbf 7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea
+
+2. Requested fields
+
+- Extraction tool (for .map-cache/hcmc-center.osm.pbf):
+  `uv run --with osmium python3` using Python `osmium` (`osmium.FileProcessor`, `osmium.SimpleWriter`) — verbatim quote of Command E.
+  System `osmium` CLI: `osmium not found` — verbatim quote of output seen.
+- Extraction tool version:
+  Python version: `Python 3.14.7` — verbatim quote of output seen.
+  `osmium` (pyosmium) version: not recorded (`AttributeError: module 'osmium' has no attribute '__version__'` in Output C).
+  `uv` version: not recorded.
+- Extraction tool and command that created .map-cache/hanoi-center.osm.pbf (earlier data-ext/hanoi-center.osm.pbf):
+  not recorded in this session (file already existed in `data-ext/` before this session started; Command B read `$TMPDIR/cc4-geo-fit/slice_hanoi.py` showing `import osmium` and `HN_BBOX = (21.000, 105.815, 21.045, 105.865)`, verbatim quote of Output B).
+- Bounding box for HCMC (.map-cache/hcmc-center.osm.pbf):
+  `min_lat, min_lon, max_lat, max_lon = 10.755, 106.670, 10.805, 106.715` — verbatim quote of Command E.
+- Bounding box for Hanoi (.map-cache/hanoi-center.osm.pbf):
+  `HN_BBOX = (21.000, 105.815, 21.045, 105.865)` — verbatim quote of Output B (`$TMPDIR/cc4-geo-fit/slice_hanoi.py`, not run by this session).
+- Parent extract file and its SHA-256:
+  `.map-cache/vietnam-261209.osm.pbf` — verbatim quote of Command E.
+  `e950bfff45f3f4c2083d8b66be3e16b5fa3f6a2faa5c4d1c097bd8f9b9273ddf  .map-cache/vietnam-261209.osm.pbf` — verbatim quote of Output E.
+- Output SHA-256 values:
+  `9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93  .map-cache/hanoi-center.osm.pbf` — verbatim quote of Output E.
+  `7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea  .map-cache/hcmc-center.osm.pbf` — verbatim quote of Output E.
+- Download URL:
+  `https://download.geofabrik.de/asia/vietnam/vietnam-261209.osm.pbf` — verbatim quote from `bb.edn` line 47 read in this session (no download command was executed in this session; Output F printed `Using existing .map-cache/vietnam-261209.osm.pbf`).

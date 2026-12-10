@@ -6,6 +6,8 @@
 
 Thomas led the rebuild through one coordinator assistant (`omp`) that turned his requests into scoped briefs and dispatched worker agents in separate terminal tabs (`herdr`). Every agent owned named files, never committed, and handed its work back to automated checks and outside reviewers from a different vendor's model. Thomas made every product, policy, and taste decision. Repo-level rules live in [`AGENTS.md`](../AGENTS.md), and scrubbed copies of the saved task briefs live in [docs/ai-briefs/](ai-briefs/README.md).
 
+Follow [Reproduce the AI work and experiments](reproduce.md) for the evidence audit, preserved journals, exact rerun commands, and limits of reproduction.
+
 ## Setup and ownership (2026-12-10)
 
 Two agents never edited the same file at once. When a review found a defect in another agent's area, the coordinator forwarded the finding to the file owner instead of letting the reviewer patch across boundaries.

@@ -1,0 +1,9 @@
+WARNING: Use of :paths external to the project has been deprecated, please remove: <workspace>/coding-challenges-twvn-2026/coding-challenge-4/last_minute/dev/spikes/http-server-interrogation/harness
+request H1 80kg @T       -> 201 {"status":"held","hold_id":"seq-1","expires_at":1767226500}
+request H2 80kg @T+900   -> 201 {"status":"held","hold_id":"seq-2","expires_at":1767227400}
+book H1 @T+899           -> 200 {"status":"booked","hold_id":"seq-1"}
+book H2 @T+901           -> 200 {"status":"booked","hold_id":"seq-2"}
+hub-state @T+901: {"hub":"hồ chí minh","day":"2026-01-15","capacity_g":80000,"effective_capacity_g":80000,"confirmed_g":160000,"active_held_g":0,"remaining_g":-80000}
+real 4.13
+user 8.40
+sys 0.81

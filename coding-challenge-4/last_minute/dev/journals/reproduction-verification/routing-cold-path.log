@@ -1,0 +1,75 @@
+Using existing .map-cache/vietnam-261209.osm.pbf
+SHA-256 verified: .map-cache/vietnam-261209.osm.pbf e950bfff45f3f4c2083d8b66be3e16b5fa3f6a2faa5c4d1c097bd8f9b9273ddf
+SHA-256 verified: .map-cache/hanoi-center.osm.pbf 9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93
+SHA-256 verified: .map-cache/hcmc-center.osm.pbf 7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea
+real 1.01
+user 0.61
+sys 0.08
+
+Testing last-minute.coding-challenge-4.ext-routing-graphhopper-test
+
+Ran 3 tests containing 223 assertions.
+0 failures, 0 errors.
+real 2.28
+user 9.94
+sys 0.86
+
+=== CC4 Routing Extension Demo: Hà Nội (decision 01/2026/QĐ-UBND, effective 2026-01-15) ===
+OSM extract: .map-cache/hanoi-center.osm.pbf
+
+--- 1. End-to-end sample quotes (2-vehicle gate + ward bridge + routing + p90/p50 promise) ---
+  DEMO-BIKE-01           | gate=assign (fits-motorbike) | route=ok            profile=vn_motorbike dist=2440m | promised_date=2026-07-05 | last_mile_p90=8.5min (p50=6.1min)
+  DEMO-TRUCK-PEAK-02     | gate=flag   (truck-ban-active) | route=snap-rejected profile=vn_truck_ban dist=snap=1019m | promised_date=2026-07-05 | last_mile_p90=n/a (p50=n/a)
+  DEMO-TRUCK-MIDDAY-03   | gate=assign (fits-truck) | route=ok            profile=vn_truck     dist=3517m | promised_date=2026-07-05 | last_mile_p90=10.8min (p50=7.8min)
+  DEMO-FLAG-ALLEY-04     | gate=flag   (alley-exceeds-motorbike-cap) | route=snap-rejected profile=vn_truck     dist=snap=116m | promised_date=2026-07-07 | last_mile_p90=n/a (p50=n/a)
+
+--- 2. Peak truck-ban impact (50 seeded pairs at 50 m snap guard) ---
+  blocked/snap-rejected=42/50 (84.0%) | ok=8 | detoured(>50m)=2
+
+--- 3. Seeded hub-day cache benchmark (5,000 orders across 12 wards) ---
+  ward-keyed cache | hit=92.16% (4608/5000, 392 entries) | total=433.6 ms | p50=0.4 us p95=637.9 us p99=2085.2 us
+
+--- 4. Calibrated SLO / SLA candidates (10,000 held-out trips; trained on separate 10,000 trips) ---
+  naive 2.04x | SLI=42.39% late=57.61% | promise=9.9min | SLA(+10m) breaches=56/1k (840000 VND/day)
+  p50  (1.45x+ 3.0m) | SLI=50.06% late=49.94% | promise=10.0min slack=1.8min p90_late=9.7min | budget=500/1k proj_late=499/1k | SLA(+10m) breaches=44/1k (660000 VND/day)
+  p90  (1.45x+11.2m) | SLI=90.28% late=9.72% | promise=18.2min slack=8.0min p90_late=4.7min | budget=100/1k proj_late=97/1k | SLA(+10m) breaches=1/1k (15000 VND/day)
+  p95  (1.45x+12.8m) | SLI=95.16% late=4.84% | promise=19.8min slack=9.2min p90_late=4.2min | budget=50/1k proj_late=48/1k | SLA(+10m) breaches=1/1k (15000 VND/day)
+
+--- 5. Regime sensitivity under calibrated p90 promise (1.45x + 11.2 min, 10,000 trips/regime) ---
+  normal         | SLI=100.00% late=0.00% | burn=0.0x of 100/1k budget | p90_late=0.0min | SLA(+10m) breaches=0/1k (0 VND/day)
+  rush-hour      | SLI=96.16% late=3.84% | burn=0.4x of 100/1k budget | p90_late=5.6min | SLA(+10m) breaches=1/1k (15000 VND/day)
+  rain           | SLI=96.01% late=3.99% | burn=0.4x of 100/1k budget | p90_late=5.1min | SLA(+10m) breaches=1/1k (15000 VND/day)
+  ban-window     | SLI=20.32% late=79.68% | burn=8.0x of 100/1k budget | p90_late=4.6min | SLA(+10m) breaches=4/1k (60000 VND/day)
+  mixed-hub-day  | SLI=90.28% late=9.72% | burn=1.0x of 100/1k budget | p90_late=4.7min | SLA(+10m) breaches=1/1k (15000 VND/day)
+
+=== CC4 Routing Extension Demo: Hồ Chí Minh (decision 23/2019/QĐ-UBND, effective 2019-09-26) ===
+OSM extract: .map-cache/hcmc-center.osm.pbf
+
+--- 1. End-to-end sample quotes (2-vehicle gate + ward bridge + routing + p90/p50 promise) ---
+  DEMO-BIKE-01           | gate=assign (fits-motorbike) | route=ok            profile=vn_motorbike dist=4137m | promised_date=2026-07-05 | last_mile_p90=14.6min (p50=10.5min)
+  DEMO-TRUCK-PEAK-02     | gate=flag   (truck-ban-active) | route=snap-rejected profile=vn_truck_ban dist=snap=546m | promised_date=2026-07-05 | last_mile_p90=n/a (p50=n/a)
+  DEMO-TRUCK-MIDDAY-03   | gate=assign (fits-truck) | route=ok            profile=vn_truck     dist=3168m | promised_date=2026-07-05 | last_mile_p90=10.0min (p50=7.2min)
+  DEMO-FLAG-ALLEY-04     | gate=flag   (alley-exceeds-motorbike-cap) | route=ok            profile=vn_truck     dist=2920m | promised_date=2026-07-07 | last_mile_p90=9.0min (p50=6.5min)
+
+--- 2. Peak truck-ban impact (50 seeded pairs at 50 m snap guard) ---
+  blocked/snap-rejected=47/50 (94.0%) | ok=3 | detoured(>50m)=2
+
+--- 3. Seeded hub-day cache benchmark (5,000 orders across 12 wards) ---
+  ward-keyed cache | hit=92.16% (4608/5000, 392 entries) | total=390.0 ms | p50=0.3 us p95=428.3 us p99=2560.7 us
+
+--- 4. Calibrated SLO / SLA candidates (10,000 held-out trips; trained on separate 10,000 trips) ---
+  naive 2.04x | SLI=39.44% late=60.56% | promise=9.4min | SLA(+10m) breaches=57/1k (855000 VND/day)
+  p50  (1.45x+ 3.0m) | SLI=50.37% late=49.63% | promise=9.7min slack=1.8min p90_late=9.6min | budget=500/1k proj_late=496/1k | SLA(+10m) breaches=40/1k (600000 VND/day)
+  p90  (1.45x+11.2m) | SLI=90.34% late=9.66% | promise=17.9min slack=8.0min p90_late=4.7min | budget=100/1k proj_late=97/1k | SLA(+10m) breaches=1/1k (15000 VND/day)
+  p95  (1.45x+12.7m) | SLI=95.32% late=4.68% | promise=19.4min slack=9.1min p90_late=4.4min | budget=50/1k proj_late=47/1k | SLA(+10m) breaches=0/1k (0 VND/day)
+
+--- 5. Regime sensitivity under calibrated p90 promise (1.45x + 11.2 min, 10,000 trips/regime) ---
+  normal         | SLI=99.99% late=0.01% | burn=0.0x of 100/1k budget | p90_late=0.6min | SLA(+10m) breaches=0/1k (0 VND/day)
+  rush-hour      | SLI=96.48% late=3.52% | burn=0.4x of 100/1k budget | p90_late=5.9min | SLA(+10m) breaches=1/1k (15000 VND/day)
+  rain           | SLI=96.53% late=3.47% | burn=0.4x of 100/1k budget | p90_late=5.7min | SLA(+10m) breaches=1/1k (15000 VND/day)
+  ban-window     | SLI=19.83% late=80.17% | burn=8.0x of 100/1k budget | p90_late=4.3min | SLA(+10m) breaches=4/1k (60000 VND/day)
+  mixed-hub-day  | SLI=90.34% late=9.66% | burn=1.0x of 100/1k budget | p90_late=4.7min | SLA(+10m) breaches=1/1k (15000 VND/day)
+real 2.77
+user 10.41
+sys 0.76
+OBSERVED_EXITS fetch=0 routing=0 demo=0

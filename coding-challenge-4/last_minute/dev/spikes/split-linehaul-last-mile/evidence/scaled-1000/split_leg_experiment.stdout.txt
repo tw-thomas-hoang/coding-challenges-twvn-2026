@@ -1,0 +1,24 @@
+Total lines: 1000, Unique valid: 992, Dups: 0, Rejected: 8
+Dates: {'2025-11-11': 992}
+Lanes: {'CROSS_REGION': 500, 'SAME_REGION': 188, 'SAME_PROVINCE': 178, 'LOCAL': 126}
+Vehicles: {'truck': 634, 'motorbike': 358}
+Weights (first 200k): n=992, mean=2591.00, p50=2564, p90=4561, p99=4981, max=5325
+Over 20kg: 0, Over 30kg: 0, Over 50kg: 0, Has dims: 181, Over 50x40x50cm: 0
+Truck orders: 634 (63.91% of valid)
+Rule A (all truck + bike-fit): 634 (63.91% of valid)
+Rule B (truck + bike-fit + seeded alley): 236 (23.79% of valid)
+Rule C (truck + bike-fit + alley or peak ban): 301 (30.34% of valid)
+Heavy (>20kg or over-dims) in alley: 0
+
+Origin motorbike kg vs Dest inbound truck kg per province:
+  Hà Nội         : daily_cap=    8000 kg | orig_moto=      43.4 kg | dest_truck=     355.6 kg (orders=137)
+  Hồ Chí Minh    : daily_cap=   87000 kg | orig_moto=     632.5 kg | dest_truck=     539.5 kg (orders=209)
+  Đà Nẵng        : daily_cap=    8000 kg | orig_moto=      80.7 kg | dest_truck=     404.5 kg (orders=161)
+  Đồng Nai       : daily_cap=   23000 kg | orig_moto=     208.7 kg | dest_truck=     305.3 kg (orders=127)
+
+Slips (days):
+  Baseline origin pickup slip:       n=992, mean=0.00, p50=0, p90=0, p99=0, max=0
+  Rule A dest slip (shared moto):    n=634, mean=0.00, p50=0, p90=0, p99=0, max=0 | max per hub: {'Hà Nội': 0, 'Đồng Nai': 0, 'Hồ Chí Minh': 0, 'Đà Nẵng': 0}
+  Rule A dest slip (dedicated cap):  n=634, mean=0.00, p50=0, p90=0, p99=0, max=0 | max per hub: {'Hà Nội': 0, 'Đồng Nai': 0, 'Hồ Chí Minh': 0, 'Đà Nẵng': 0}
+  Rule B dest slip (shared moto):    n=236, mean=0.00, p50=0, p90=0, p99=0, max=0 | max per hub: {'Hà Nội': 0, 'Hồ Chí Minh': 0, 'Đồng Nai': 0, 'Đà Nẵng': 0}
+  Rule B dest slip (dedicated cap):  n=236, mean=0.00, p50=0, p90=0, p99=0, max=0 | max per hub: {'Hà Nội': 0, 'Hồ Chí Minh': 0, 'Đồng Nai': 0, 'Đà Nẵng': 0}

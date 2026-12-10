@@ -1,0 +1,34 @@
+| case | jdk | jetty | httpkit |
+|---|---|---|---|
+| 405 GET /holds | FAIL | PASS | PASS |
+| 405 POST /hub-state | FAIL | PASS | PASS |
+| 400 malformed JSON POST /holds | FAIL | PASS | PASS |
+| 400 missing now_epoch_s POST /holds | FAIL | PASS | PASS |
+| 400 missing day POST /holds/book | FAIL | PASS | PASS |
+| 400 missing now_epoch_s GET /hub-state | FAIL | PASS | PASS |
+| 413 2 MiB body POST /holds | FAIL | PASS | PASS |
+| 404 GET /nope | FAIL | PASS | PASS |
+| 404 POST /holds/unknown (valid body) | PASS | PASS | PASS |
+| 201 hold | PASS | PASS | PASS |
+| 200 book | PASS | PASS | PASS |
+| 200 release | PASS | PASS | PASS |
+| 200 hub-state arithmetic | PASS | PASS | PASS |
+| 200 quote-preview | PASS | PASS | PASS |
+| 400 invalid vehicle | PASS | PASS | PASS |
+| 400 invalid weight | PASS | PASS | PASS |
+| 409 over capacity | PASS | PASS | PASS |
+| last-room race x64, zero over-allocation | PASS | PASS | PASS |
+| **total pass** | 10/18 | 18/18 | 18/18 |
+
+Failure detail (status / body / exception, truncated):
+  [jdk] 405 GET /holds -> {:status 400, :raw "{\"error\":\"invalid_vehicle\",\"expected\":[\"motorbike\",\"truck\"]}"}
+  [jdk] 405 POST /hub-state -> {:status 200, :raw "{\"hub\":\"hồ chí minh\",\"day\":\"2025-07-01\",\"capacity_g\":80000,\"effective_capacity_g\":80000,\"confirmed_g\":0,\"active_held_g\":"}
+  [jdk] 400 malformed JSON POST /holds -> {:exception "IOException: HTTP/1.1 header parser received no bytes"}
+  [jdk] 400 missing now_epoch_s POST /holds -> {:exception "IOException: HTTP/1.1 header parser received no bytes"}
+  [jdk] 400 missing day POST /holds/book -> {:exception "IOException: HTTP/1.1 header parser received no bytes"}
+  [jdk] 400 missing now_epoch_s GET /hub-state -> {:exception "IOException: HTTP/1.1 header parser received no bytes"}
+  [jdk] 413 2 MiB body POST /holds -> {:status 201, :raw "{\"status\":\"held\",\"hold_id\":\"big\",\"expires_at\":1751242500}"}
+  [jdk] 404 GET /nope -> {:status 404, :raw "<h1>404 Not Found</h1>No context found for request"}
+real 3.87
+user 11.15
+sys 0.93

@@ -1,0 +1,161 @@
+
+## Reconstructed F5
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-dup\"\,\"account_id\":\"shop-A\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-27\"\,\"weight_g\":3000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"held","hold_id":"recon-dup","expires_at":1751242500}
+[HTTP 201] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-dup\"\,\"account_id\":\"shop-B\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-28\"\,\"weight_g\":15000\,\"now_epoch_s\":1751241601\} http://127.0.0.1:18283/holds
+{"status":"held","hold_id":"recon-dup","expires_at":1751242500}
+[HTTP 201] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-28\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-28","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":0,"remaining_g":20000}
+[HTTP 200] [curl exit 0]
+
+## Reconstructed F6
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-release\"\,\"weight_g\":20000\} http://127.0.0.1:18283/holds
+{"status":"held","hold_id":"recon-release","expires_at":1751242500}
+[HTTP 201] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-release\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Quang\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241601\} http://127.0.0.1:18283/holds/release
+{"status":"released","hold_id":"recon-release"}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-29","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":20000,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+## Reconstructed F8
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-Atlantis\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Atlantis\"\,\"day\":\"2025-06-29\"\,\"weight_g\":1000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-Atlantis"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-Quang\ Nam\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Quang\ Nam\"\,\"day\":\"2025-06-29\"\,\"weight_g\":1000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-Quang Nam"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-before-board\"\,\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-05-01\"\,\"weight_g\":1000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-before-board"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-missing-hub\"\,\"vehicle\":\"motorbike\"\,\"day\":\"2025-06-29\"\,\"weight_g\":1000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-missing-hub"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"recon-wrong-vehicle\"\,\"vehicle\":\"truck\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"weight_g\":1000\,\"now_epoch_s\":1751241600\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-wrong-vehicle"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Atlantis\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"atlantis","day":"2025-06-29","capacity_g":0,"effective_capacity_g":0,"confirmed_g":0,"active_held_g":0,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":null,"day":"2025-06-29","capacity_g":0,"effective_capacity_g":0,"confirmed_g":0,"active_held_g":0,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=1999-01-01\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"1999-01-01","capacity_g":0,"effective_capacity_g":0,"confirmed_g":0,"active_held_g":0,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+## Reconstructed F9
+
+$ curl -sS --max-time 5 -X GET -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-method\"\,\"weight_g\":5000\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-method"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X DELETE -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-method\"\} http://127.0.0.1:18283/holds/book
+{"status":"rejected-not-found","hold_id":"recon-method"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-29","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":20000,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 -I http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+HTTP/1.1 200 OK
+Date: Thu, 10 Dec 2026 10:15:50 GMT
+Content-type: application/json; charset=utf-8
+
+
+[HTTP 200] [curl exit 0]
+
+## Reconstructed F10
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\} http://127.0.0.1:18283/holds/cancel
+{"error":"invalid_vehicle","expected":["motorbike","truck"]}
+[HTTP 400] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"hold_id\":\"partial\"\,\"vehicle\":\"motorbike\"\} http://127.0.0.1:18283/holds/cancel
+curl: (52) Empty reply from server
+
+[HTTP 000] [curl exit 52]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-path\"\,\"weight_g\":1000\} http://127.0.0.1:18283/holds/cancel
+{"error":"not_found"}
+[HTTP 404] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state/anything\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-29","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":20000,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-stateXYZ\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-29","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":20000,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-encoded-path\"\,\"weight_g\":1000\} http://127.0.0.1:18283/holds
+{"status":"rejected-no-capacity","hold_id":"recon-encoded-path"}
+[HTTP 409] [curl exit 0]
+
+$ curl -sS --max-time 5 -X POST -H Content-Type:\ application/json --data-binary \{\"vehicle\":\"motorbike\"\,\"hub\":\"Quảng\ Nam\"\,\"day\":\"2025-06-29\"\,\"now_epoch_s\":1751241600\,\"hold_id\":\"recon-encoded-path\"\} http://127.0.0.1:18283/holds%2Fbook
+{"status":"rejected-not-found","hold_id":"recon-encoded-path"}
+[HTTP 409] [curl exit 0]
+
+## Reconstructed F11
+
+$ curl -sS --max-time 5 -i --path-as-is http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=%E0%A4%A\&day=2025-06-29\&now_epoch_s=1751241602
+HTTP/1.1 400 Bad Request
+Content-Length: 49
+Content-Type: text/html
+Connection: close
+
+<h1>400 Bad Request</h1>URISyntaxException thrown
+[HTTP 400] [curl exit 0]
+
+$ curl -sS --max-time 5 -i --path-as-is http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=100%\&day=2025-06-29\&now_epoch_s=1751241602
+HTTP/1.1 400 Bad Request
+Content-Length: 49
+Content-Type: text/html
+Connection: close
+
+<h1>400 Bad Request</h1>URISyntaxException thrown
+[HTTP 400] [curl exit 0]
+
+$ curl -sS --max-time 5 -i http://127.0.0.1:18283/nope
+HTTP/1.1 404 Not Found
+Content-Length: 50
+Content-Type: text/html
+Connection: close
+
+<h1>404 Not Found</h1>No context found for request
+[HTTP 404] [curl exit 0]
+
+## Reconstructed F12
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=truck\&vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602
+{"hub":"quảng nam","day":"2025-06-29","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":20000,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602\&hub=Atlantis
+{"hub":"atlantis","day":"2025-06-29","capacity_g":0,"effective_capacity_g":0,"confirmed_g":0,"active_held_g":0,"remaining_g":0}
+[HTTP 200] [curl exit 0]
+
+$ curl -sS --max-time 5 http://127.0.0.1:18283/hub-state\?vehicle=motorbike\&hub=Qu%E1%BA%A3ng%20Nam\&day=2025-06-29\&now_epoch_s=1751241602\&day=2025-06-13
+{"hub":"quảng nam","day":"2025-06-13","capacity_g":20000,"effective_capacity_g":20000,"confirmed_g":0,"active_held_g":0,"remaining_g":20000}
+[HTTP 200] [curl exit 0]
+real 2.78
+user 5.69
+sys 0.67

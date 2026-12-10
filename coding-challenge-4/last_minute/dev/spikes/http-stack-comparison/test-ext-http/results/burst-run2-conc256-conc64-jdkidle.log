@@ -1,0 +1,52 @@
+## run2 conc256
+COLD jdk ms: 1752 1791 1764 1713 1728
+BURST jdk {:rps 11756.973943018651, :errors 58, :run 1, :n 5000, :conc 256, :error-rate 0.0116, :max-ms 103.950458, :error-sample {"ConnectException: Connection reset by peer" 2, "IOException: HTTP/1.1 header parser received no bytes" 56}, :p99-ms 76.342542, :wall-ms 425.2795, :workload "preview", :p50-ms 15.339042}
+BURST jdk {:rps 10384.36877023545, :errors 67, :run 2, :n 5000, :conc 256, :error-rate 0.0134, :max-ms 73.25625, :error-sample {"ConnectException: Connection reset by peer" 36, "IOException: HTTP/1.1 header parser received no bytes" 31}, :p99-ms 71.868667, :wall-ms 481.492916, :workload "preview", :p50-ms 17.758583}
+BURST jdk {:rps 14931.092990915831, :errors 99, :run 3, :n 5000, :conc 256, :error-rate 0.0198, :max-ms 39.067833, :error-sample {"ConnectException: Connection reset by peer" 85, "IOException: HTTP/1.1 header parser received no bytes" 14}, :p99-ms 35.8935, :wall-ms 334.871667, :workload "preview", :p50-ms 14.908875}
+BURST jdk {:rps 8195.301683699981, :errors 1238, :run 1, :n 5000, :conc 256, :error-rate 0.2476, :max-ms 128.583167, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 1231, "ConnectException: Connection reset by peer" 7}, :p99-ms 73.540291, :wall-ms 610.105667, :workload "holds", :p50-ms 26.885833}
+BURST jdk {:rps 3600.730589100704, :errors 1070, :run 2, :n 5000, :conc 256, :error-rate 0.214, :max-ms 504.621041, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 1070}, :p99-ms 272.551084, :wall-ms 1388.607083, :workload "holds", :p50-ms 65.855334}
+BURST jdk {:rps 2151.294018281977, :errors 835, :run 3, :n 5000, :conc 256, :error-rate 0.167, :max-ms 556.468833, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 835}, :p99-ms 273.261667, :wall-ms 2324.182542, :workload "holds", :p50-ms 126.433333}
+COLD jetty ms: 3444 3520 3533 3466 3344
+BURST jetty {:rps 12949.009628148055, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 85.599833, :error-sample {}, :p99-ms 54.681375, :wall-ms 386.129916, :workload "preview", :p50-ms 12.291708}
+BURST jetty {:rps 19879.10522159487, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 53.230291, :error-sample {}, :p99-ms 40.452917, :wall-ms 251.520375, :workload "preview", :p50-ms 9.007542}
+BURST jetty {:rps 31938.915826986715, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 46.71075, :error-sample {}, :p99-ms 17.899375, :wall-ms 156.548833, :workload "preview", :p50-ms 4.213833}
+BURST jetty {:rps 4773.958251750365, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 769.259375, :error-sample {}, :p99-ms 293.375042, :wall-ms 1047.348916, :workload "holds", :p50-ms 35.60725}
+BURST jetty {:rps 2144.981478275838, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 1530.519333, :error-sample {}, :p99-ms 1414.874083, :wall-ms 2331.022459, :workload "holds", :p50-ms 75.959416}
+BURST jetty {:rps 1210.4598376537317, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 914.100875, :error-sample {}, :p99-ms 585.887667, :wall-ms 4130.661625, :workload "holds", :p50-ms 177.729208}
+COLD httpkit ms: 3282 3229 3086 2962 3205
+BURST httpkit {:rps 15980.725097722694, :errors 32, :run 1, :n 5000, :conc 256, :error-rate 0.0064, :max-ms 49.495542, :error-sample {"ConnectException: Connection reset by peer" 32}, :p99-ms 41.919375, :wall-ms 312.876917, :workload "preview", :p50-ms 13.333291}
+BURST httpkit {:rps 17457.73482399112, :errors 259, :run 2, :n 5000, :conc 256, :error-rate 0.0518, :max-ms 57.146542, :error-sample {"ConnectException: Connection reset by peer" 259}, :p99-ms 55.482709, :wall-ms 286.406, :workload "preview", :p50-ms 11.269792}
+BURST httpkit {:rps 23895.23373720261, :errors 236, :run 3, :n 5000, :conc 256, :error-rate 0.0472, :max-ms 53.456333, :error-sample {"ConnectException: Connection reset by peer" 236}, :p99-ms 33.211125, :wall-ms 209.24675, :workload "preview", :p50-ms 7.721084}
+BURST httpkit {:rps 4965.548813776965, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 204.545333, :error-sample {}, :p99-ms 130.802292, :wall-ms 1006.938042, :workload "holds", :p50-ms 42.472125}
+BURST httpkit {:rps 2378.089755409307, :errors 16, :run 2, :n 5000, :conc 256, :error-rate 0.0032, :max-ms 343.514541, :error-sample {"ConnectException: Connection reset by peer" 15, "IOException: HTTP/1.1 header parser received no bytes" 1}, :p99-ms 211.903334, :wall-ms 2102.527875, :workload "holds", :p50-ms 99.737}
+BURST httpkit {:rps 1334.4017738883858, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 641.618833, :error-sample {}, :p99-ms 361.683834, :wall-ms 3746.997417, :workload "holds", :p50-ms 178.857875}
+## conc64
+COLD jdk ms: 998 1018 1002 1029 1028
+BURST jdk {:rps 22442.616999994214, :errors 0, :run 1, :n 5000, :conc 64, :error-rate 0.0, :max-ms 15.8285, :error-sample {}, :p99-ms 10.373208, :wall-ms 222.790417, :workload "preview", :p50-ms 2.33525}
+BURST jdk {:rps 31235.667318827836, :errors 0, :run 2, :n 5000, :conc 64, :error-rate 0.0, :max-ms 6.313667, :error-sample {}, :p99-ms 4.927625, :wall-ms 160.073417, :workload "preview", :p50-ms 1.818625}
+BURST jdk {:rps 34375.14875845626, :errors 0, :run 3, :n 5000, :conc 64, :error-rate 0.0, :max-ms 6.421583, :error-sample {}, :p99-ms 3.802792, :wall-ms 145.453916, :workload "preview", :p50-ms 1.673458}
+BURST jdk {:rps 6866.196034703128, :errors 0, :run 1, :n 5000, :conc 64, :error-rate 0.0, :max-ms 163.324959, :error-sample {}, :p99-ms 64.650584, :wall-ms 728.20525, :workload "holds", :p50-ms 7.216542}
+BURST jdk {:rps 2937.69638041288, :errors 0, :run 2, :n 5000, :conc 64, :error-rate 0.0, :max-ms 639.161375, :error-sample {}, :p99-ms 123.804167, :wall-ms 1702.013875, :workload "holds", :p50-ms 16.364583}
+BURST jdk {:rps 1446.3533094010072, :errors 0, :run 3, :n 5000, :conc 64, :error-rate 0.0, :max-ms 602.977292, :error-sample {}, :p99-ms 210.386667, :wall-ms 3456.97, :workload "holds", :p50-ms 34.64225}
+COLD jetty ms: 1794 1780 1915 1886 1884
+BURST jetty {:rps 19784.386432877578, :errors 0, :run 1, :n 5000, :conc 64, :error-rate 0.0, :max-ms 70.774959, :error-sample {}, :p99-ms 12.952541, :wall-ms 252.724542, :workload "preview", :p50-ms 2.5125}
+BURST jetty {:rps 31042.323557155752, :errors 0, :run 2, :n 5000, :conc 64, :error-rate 0.0, :max-ms 10.382375, :error-sample {}, :p99-ms 5.534792, :wall-ms 161.070417, :workload "preview", :p50-ms 1.843333}
+BURST jetty {:rps 33619.8210523164, :errors 0, :run 3, :n 5000, :conc 64, :error-rate 0.0, :max-ms 11.75825, :error-sample {}, :p99-ms 5.582458, :wall-ms 148.721791, :workload "preview", :p50-ms 1.565708}
+BURST jetty {:rps 6355.808989569033, :errors 0, :run 1, :n 5000, :conc 64, :error-rate 0.0, :max-ms 374.250375, :error-sample {}, :p99-ms 75.302833, :wall-ms 786.681917, :workload "holds", :p50-ms 3.351417}
+BURST jetty {:rps 2891.555883329479, :errors 0, :run 2, :n 5000, :conc 64, :error-rate 0.0, :max-ms 283.55325, :error-sample {}, :p99-ms 161.44775, :wall-ms 1729.172875, :workload "holds", :p50-ms 10.919625}
+BURST jetty {:rps 1557.6007775171747, :errors 0, :run 3, :n 5000, :conc 64, :error-rate 0.0, :max-ms 515.776292, :error-sample {}, :p99-ms 249.636417, :wall-ms 3210.065167, :workload "holds", :p50-ms 23.489541}
+COLD httpkit ms: 1667 1646 1614 1606 1634
+BURST httpkit {:rps 25242.952946282494, :errors 7, :run 1, :n 5000, :conc 64, :error-rate 0.0014, :max-ms 10.869667, :error-sample {"ConnectException: Connection reset by peer" 7}, :p99-ms 6.602375, :wall-ms 198.075083, :workload "preview", :p50-ms 2.160833}
+BURST httpkit {:rps 29542.424768368925, :errors 72, :run 2, :n 5000, :conc 64, :error-rate 0.0144, :max-ms 9.565417, :error-sample {"ConnectException: Connection reset by peer" 71, "IOException: HTTP/1.1 header parser received no bytes" 1}, :p99-ms 7.895834, :wall-ms 169.248125, :workload "preview", :p50-ms 1.881458}
+BURST httpkit {:rps 30579.239601338453, :errors 103, :run 3, :n 5000, :conc 64, :error-rate 0.0206, :max-ms 11.719, :error-sample {"ConnectException: Connection reset by peer" 103}, :p99-ms 9.136208, :wall-ms 163.509625, :workload "preview", :p50-ms 1.71225}
+BURST httpkit {:rps 5995.298784060359, :errors 54, :run 1, :n 5000, :conc 64, :error-rate 0.0108, :max-ms 197.91725, :error-sample {"ConnectException: Connection reset by peer" 54}, :p99-ms 67.504375, :wall-ms 833.986792, :workload "holds", :p50-ms 7.617208}
+BURST httpkit {:rps 2883.0317258630716, :errors 0, :run 2, :n 5000, :conc 64, :error-rate 0.0, :max-ms 260.712833, :error-sample {}, :p99-ms 116.928458, :wall-ms 1734.285459, :workload "holds", :p50-ms 17.238333}
+BURST httpkit {:rps 1563.1929135918213, :errors 0, :run 3, :n 5000, :conc 64, :error-rate 0.0, :max-ms 869.060584, :error-sample {}, :p99-ms 205.768542, :wall-ms 3198.581542, :workload "holds", :p50-ms 32.4275}
+## jdk maxIdle1000 conc256
+COLD jdk ms: 1058 1010 1034 1264 2456
+BURST jdk {:rps 25955.031609984122, :errors 0, :run 1, :n 5000, :conc 256, :error-rate 0.0, :max-ms 41.029583, :error-sample {}, :p99-ms 32.774792, :wall-ms 192.640875, :workload "preview", :p50-ms 7.620083}
+BURST jdk {:rps 30630.90480758361, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 21.44425, :error-sample {}, :p99-ms 17.639667, :wall-ms 163.233833, :workload "preview", :p50-ms 7.511709}
+BURST jdk {:rps 29491.572718214313, :errors 2, :run 3, :n 5000, :conc 256, :error-rate 4.0E-4, :max-ms 25.197125, :error-sample {"ConnectException: Connection reset by peer" 2}, :p99-ms 20.201917, :wall-ms 169.539958, :workload "preview", :p50-ms 7.320042}
+BURST jdk {:rps 6625.498030405072, :errors 159, :run 1, :n 5000, :conc 256, :error-rate 0.0318, :max-ms 148.395709, :error-sample {"IOException: HTTP/1.1 header parser received no bytes" 159}, :p99-ms 91.375125, :wall-ms 754.66025, :workload "holds", :p50-ms 38.953625}
+BURST jdk {:rps 2773.068119050667, :errors 0, :run 2, :n 5000, :conc 256, :error-rate 0.0, :max-ms 756.40225, :error-sample {}, :p99-ms 714.09325, :wall-ms 1803.057042, :workload "holds", :p50-ms 69.023666}
+BURST jdk {:rps 1490.3523900967575, :errors 0, :run 3, :n 5000, :conc 256, :error-rate 0.0, :max-ms 569.034208, :error-sample {}, :p99-ms 341.48525, :wall-ms 3354.91125, :workload "holds", :p50-ms 164.567}

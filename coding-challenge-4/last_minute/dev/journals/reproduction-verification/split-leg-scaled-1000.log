@@ -1,0 +1,6 @@
+NEW scaled run: first 1000 input lines; original full-load capacities unchanged
+split_leg_experiment.py: exit=0; stdout=dev/spikes/split-linehaul-last-mile/evidence/scaled-1000/split_leg_experiment.stdout.txt
+split_leg_rule_c.py: exit=0; stdout=dev/spikes/split-linehaul-last-mile/evidence/scaled-1000/split_leg_rule_c.stdout.txt
+real 0.16
+user 0.11
+sys 0.04

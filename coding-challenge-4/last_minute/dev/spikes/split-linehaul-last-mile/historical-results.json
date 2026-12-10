@@ -1,0 +1,38 @@
+{
+  "evidence_kind": "reported historical 1M outcomes, transcribed from docs/extensions/split-linehaul-last-mile.md section 5; not raw stdout or a new run",
+  "historical_runtime_version": null,
+  "historical_source_sha256": null,
+  "historical_input_sha256": null,
+  "historical_raw_stdout_recovered": false,
+  "orders_path_from_last_minute": "../load/orders-1m.jsonl.gz",
+  "data_path_from_last_minute": "../load/data",
+  "input_lines": 1000000,
+  "unique_valid": 940437,
+  "duplicates": 49884,
+  "rejected": 9679,
+  "created_at": "2025-11-11",
+  "weight_profile_reported_g": {"p50": 2619, "p90": 4526, "p99": 4966, "max": 7200},
+  "weight_profile_source_limit": "primary recovered source retains weights only for its first 200000 valid orders; do not treat these quantiles or sample maximum as a full-population scan",
+  "over_20kg_reported": 0,
+  "over_50x40x50cm_reported": 0,
+  "split_counts": {"all-truck-interhub": 606878, "alley-only": 227876, "alley-or-ban": 288599},
+  "heavy_in_alley_reported": 0,
+  "baseline_origin_pickup_slip_days": {"mean": 2.98, "p50": 3, "p90": 6, "max": 6},
+  "destination_loads_reported": [
+    {"province": "Đà Nẵng", "origin_daily_motorbike_kg": 8000, "outbound_motorbike_kg": 50097, "inbound_truck_kg": 444722, "inbound_truck_orders": 170575, "inbound_daily_cap_multiple": 55.6},
+    {"province": "Hà Nội", "origin_daily_motorbike_kg": 8000, "outbound_motorbike_kg": 52454, "inbound_truck_kg": 307908, "inbound_truck_orders": 118261, "inbound_daily_cap_multiple": 38.5},
+    {"province": "Đồng Nai", "origin_daily_motorbike_kg": 23000, "outbound_motorbike_kg": 160680, "inbound_truck_kg": 333116, "inbound_truck_orders": 128092, "inbound_daily_cap_multiple": 14.5},
+    {"province": "Hồ Chí Minh", "origin_daily_motorbike_kg": 87000, "outbound_motorbike_kg": 606170, "inbound_truck_kg": 495591, "inbound_truck_orders": 189950, "inbound_daily_cap_multiple": 5.7}
+  ],
+  "destination_slip_days_reported": [
+    {"rule": "all-truck-interhub", "pool": "shared-origin", "n": 606878, "mean": 10.61, "p50": 4, "p90": 32, "p99": 49, "max_by_worst_hubs": {"Đà Nẵng": 54, "Hà Nội": 35}},
+    {"rule": "all-truck-interhub", "pool": "dedicated-same-cap", "n": 606878, "mean": 9.41, "p50": 3, "p90": 30, "p99": 45, "max_by_worst_hubs": {"Đà Nẵng": 49, "Hà Nội": 32}},
+    {"rule": "alley-or-ban", "pool": "shared-origin", "n": 288599, "mean": 2.48, "p50": 0, "p90": 9, "p99": 15, "max_by_worst_hubs": {"Hà Nội": 18, "Đà Nẵng": 15}},
+    {"rule": "alley-or-ban", "pool": "dedicated-same-cap", "n": 288599, "mean": 2.23, "p50": 0, "p90": 8, "p99": 13, "max_by_worst_hubs": {"Hà Nội": 16, "Đà Nẵng": 12}},
+    {"rule": "alley-only", "pool": "shared-origin", "n": 227876, "mean": 1.59, "p50": 0, "p90": 6, "p99": 12, "max_by_worst_hubs": {"Đà Nẵng": 15, "Hà Nội": 8}},
+    {"rule": "alley-only", "pool": "dedicated-same-cap", "n": 227876, "mean": 1.36, "p50": 0, "p90": 5, "p99": 9, "max_by_worst_hubs": {"Đà Nẵng": 12, "Hà Nội": 7}},
+    {"rule": "all-truck-interhub", "pool": "right-sized-seven-day-dedicated", "n": 606878, "mean": 0.00, "p50": 0, "p90": 0, "p99": 0, "max": 1, "transfer_days": 1}
+  ],
+  "fixed_rightsized_destination_kg_per_day": {"Hà Nội": 44000, "Hồ Chí Minh": 71000, "Đà Nẵng": 64000, "Đồng Nai": 48000},
+  "recovery_status": "Both complete original scripts recovered. A filename search for split_leg* in the original temporary directory found only those scripts, not historical stdout. No full-load rerun was attempted."
+}

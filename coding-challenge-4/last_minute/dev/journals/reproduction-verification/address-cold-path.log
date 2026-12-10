@@ -1,0 +1,113 @@
+uv 0.12.21 (7af826859 2026-09-29 aarch64-apple-darwin)
+Using CPython 3.14.7 interpreter at: <home>/.local/share/mise/installs/python/3.14.7/bin/python
+Creating virtual environment at: $TMPDIR//cc4-address-cold.nJ5SUI/venv
+Using Python 3.14.7 environment at: $TMPDIR/cc4-address-cold.nJ5SUI/venv
+Resolved 24 packages in 703ms
+Installed 24 packages in 15ms
+ + anyio==4.16.0
+ + certifi==2026.11.20
+ + charset-normalizer==3.5.3
+ + click==8.5.1
+ + cloudpickle==3.1.3
+ + filelock==4.4.2
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.2
+ + httpcore2==2.18.1
+ + httpx2==2.18.1
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + joblib==1.6.0
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + rapidfuzz==3.14.7
+ + requests==2.34.2
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+ + underthesea==9.5.0
+ + underthesea-core==3.3.2
+ + urllib3==2.8.0
+Verified address-NLP venv: $TMPDIR//cc4-address-cold.nJ5SUI/venv/bin/python (Python 3.14.7 )
+Python 3.14.7
+
+Testing last-minute.coding-challenge-4.ext-address-nlp-python-test
+
+Ran 2 tests containing 16 assertions.
+0 failures, 0 errors.
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by com.sun.jna.Native in an unnamed module (file:<home>/.m2/repository/net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by tech.v3.datatype.UnsafeUtil (file:<home>/.m2/repository/cnuernber/dtype-next/10.124/dtype-next-10.124.jar)
+WARNING: Please consider reporting this to the maintainers of class tech.v3.datatype.UnsafeUtil
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by com.sun.jna.Native in an unnamed module (file:<home>/.m2/repository/net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by tech.v3.datatype.UnsafeUtil (file:<home>/.m2/repository/cnuernber/dtype-next/10.124/dtype-next-10.124.jar)
+WARNING: Please consider reporting this to the maintainers of class tech.v3.datatype.UnsafeUtil
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+=== CC4 Vietnamese Address Normalisation Evaluation (deterministic + libpython-clj underthesea) ===
+Dataset: 42 labelled cases (from data/ext/address-eval-set.json), threshold=0.85
+
+--- Per-case results (PII redacted: house and phone numbers stripped) ---
+  [OK  ] [deterministic               auto     conf=1.00] (street-alley-old                ) -> P=hà nội D=hoàn kiếm W=hàng bạc | point=ok | preview=[NUM] [NUM] [NUM] phố Hàng Bạc, P. Hàng Bạc, Q. Hoàn Kiếm, TP. Hà Nội
+  [OK  ] [deterministic               auto     conf=0.90] (hem-alias-old                   ) -> P=hồ chí minh D=7 W=tân phong | point=unknown-ward | preview=[NUM] đường Nguyễn Văn Linh, P. Tân Phong, Q.7, TP.HCM
+  [OK  ] [deterministic               auto     conf=1.00] (clean-full-old                  ) -> P=hồ chí minh D=1 W=bến nghé | point=ok | preview=[NUM] Lê Lợi, Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=1.00] (city-as-district-old            ) -> P=bình dương D=thủ dầu một W=phú cường | point=unknown-ward | preview=Khu phố 3, đường Cách Mạng Tháng 8, P. Phú Cường, TP. Thủ Dầu Một, Tỉnh Bình Dương
+  [OK  ] [deterministic               auto     conf=1.00] (clean-old                       ) -> P=đà nẵng D=hải châu W=thạch thang | point=unknown-ward | preview=[NUM] đường Bạch Đằng, P. Thạch Thang, Q. Hải Châu, TP. Đà Nẵng
+  [OK  ] [deterministic               auto     conf=1.00] (clean-old                       ) -> P=quảng nam D=hội an W=minh an | point=unknown-ward | preview=[NUM] Trần Phú, P. Minh An, TP. Hội An, Tỉnh Quảng Nam
+  [OK  ] [deterministic               auto     conf=1.00] (clean-old                       ) -> P=bình phước D=đồng xoài W=tân phú | point=unknown-ward | preview=[NUM] đường Hùng Vương, P. Tân Phú, TP. Đồng Xoài, Bình Phước
+  [OK  ] [deterministic               auto     conf=1.00] (clean-old                       ) -> P=kiên giang D=phú quốc W=dương đông | point=unknown-ward | preview=[NUM] đường Nguyễn Trung Trực, P. Dương Đông, TP. Phú Quốc, Kiên Giang
+  [OK  ] [deterministic               auto     conf=1.00] (clean-old                       ) -> P=đồng nai D=biên hòa W=quang vinh | point=unknown-ward | preview=[NUM] [NUM] đường Quang Vinh, P. Quang Vinh, TP. Biên Hòa, Đồng Nai
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=hồ chí minh D=nil W=sài gòn | point=ok | preview=[NUM] Nguyễn Huệ, P. Sài Gòn, TP. Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=0.90] (post-merger-alias               ) -> P=hồ chí minh D=nil W=thủ dầu một | point=unknown-ward | preview=[NUM] đường Yersin, P. Thủ Dầu Một, TP.HCM
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=hồ chí minh D=nil W=tân hưng | point=unknown-ward | preview=[NUM] Nguyễn Văn Linh, Phường Tân Hưng, Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=đồng nai D=nil W=trấn biên | point=unknown-ward | preview=[NUM] đường Hà Huy Giáp, P. Trấn Biên, Tỉnh Đồng Nai
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=hà nội D=nil W=hoàn kiếm | point=ok | preview=[NUM] phố Hàng Đào, P. Hoàn Kiếm, Hà Nội
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=đà nẵng D=nil W=hội an | point=unknown-ward | preview=[NUM] Bạch Đằng, P. Hội An, TP. Đà Nẵng
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=đồng nai D=nil W=bình phước | point=unknown-ward | preview=[NUM] Hùng Vương, P. Bình Phước, Đồng Nai
+  [OK  ] [deterministic               auto     conf=1.00] (post-merger-2level              ) -> P=an giang D=nil W=phú quốc | point=unknown-ward | preview=[NUM] Trần Hưng Đạo, P. Phú Quốc, An Giang
+  [OK  ] [deterministic               auto     conf=0.92] (no-diacritics-old               ) -> P=hồ chí minh D=1 W=bến thành | point=ok | preview=[NUM] duong Tran Hung Dao, P. Ben Thanh, Q. 1, TP Ho Chi Minh
+  [OK  ] [deterministic               auto     conf=0.92] (no-diacritics-old               ) -> P=hà nội D=hoàn kiếm W=hàng đào | point=ok | preview=[NUM] [NUM] pho Hang Dao, P. Hang Dao, Q. Hoan Kiem, Ha Noi
+  [OK  ] [python-underthesea-fallback auto     conf=0.90] (no-commas-no-diacritics         ) -> P=hồ chí minh D=1 W=bến nghé | point=ok | preview=[NUM] Le Thanh Ton P Ben Nghe Q1 HCM
+  [OK  ] [deterministic               auto     conf=0.92] (dash-delimited                  ) -> P=đà nẵng D=hải châu W=thạch thang | point=unknown-ward | preview=[NUM] Bach Dang - P. Thach Thang - Q. Hai Chau - Da Nang
+  [OK  ] [deterministic               auto     conf=0.86] (reversed-with-note              ) -> P=hồ chí minh D=7 W=tân quy | point=unknown-ward | preview=TP.HCM - Q.7 - P. Tân Quy - [NUM] Lâm Văn Bền giao giờ hành chính gọi trước [PHONE]
+  [OK  ] [python-underthesea-fallback fallback conf=0.84] (typo-province-and-ward          ) -> P=hồ chí minh D=1 W=bến nghé | point=ok | preview=[NUM] Lê Lợi, P. Bến Nghe, Q. 1, TP. Ho Chi Mnh
+  [OK  ] [python-underthesea-fallback fallback conf=0.84] (typo-ward                       ) -> P=hồ chí minh D=7 W=tân phong | point=unknown-ward | preview=[NUM], P. Tan Phng, Q. 7, HCM
+  [MISS] [python-underthesea-fallback fallback conf=0.20] (missing-province                ) -> P=nil D=nil W=nil | point=unknown-ward | preview=[NUM] Hàng Đào, Hoàn Kiếm
+  [OK  ] [python-underthesea-fallback auto     conf=0.90] (landmark-only                   ) -> P=hồ chí minh D=1 W=bến thành | point=ok | preview=Gần chợ Bến Thành, Q.1, TP.HCM
+  [OK  ] [python-underthesea-fallback fallback conf=0.40] (industrial-park-no-ward         ) -> P=bình dương D=nil W=nil | point=unknown-ward | preview=Khu công nghiệp VSIP 1, Bình Dương
+  [MISS] [python-underthesea-fallback fallback conf=0.36] (out-of-gazetteer-ward           ) -> P=hồ chí minh D=nil W=nil | point=unknown-ward | preview=[NUM] đường [NUM], P. 11, Q. 10, TP.HCM
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-nested                 ) -> P=hồ chí minh D=1 W=phạm ngũ lão | point=ok | preview=[NUM] Nguyễn Trãi, P. Phạm Ngũ Lão, Q. 1, TP.HCM
+  [OK  ] [deterministic               auto     conf=1.00] (hcmc-hem-deep-sec               ) -> P=hồ chí minh D=1 W=cầu ông lãnh | point=ok | preview=[NUM] đường Đề Thám, Phường Cầu Ông Lãnh, Quận 1, Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-pii-alias              ) -> P=hồ chí minh D=1 W=cô giang | point=ok | preview=[NUM] Cô Giang, P. Cô Giang, Q.1, Sài Gòn gọi [PHONE]
+  [OK  ] [deterministic               auto     conf=1.00] (hcmc-hem-dakao                  ) -> P=hồ chí minh D=1 W=đa kao | point=ok | preview=[NUM] Nguyễn Đình Chiểu, P. Đa Kao, Q. 1, TP. Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-tandinh                ) -> P=hồ chí minh D=1 W=tân định | point=ok | preview=[NUM] Hai Bà Trưng, Phường Tân Định, Quận 1, TP.HCM
+  [MISS] [python-underthesea-fallback fallback conf=0.75] (hcmc-hem-no-commas              ) -> P=hồ chí minh D=nil W=võ thị sáu | point=ok | preview=[NUM] Vo Thi Sau P Vo Thi Sau Q3 HCM
+  [OK  ] [deterministic               auto     conf=1.00] (hcmc-hem-post-merger            ) -> P=hồ chí minh D=nil W=nguyễn thái bình | point=ok | preview=[NUM] Nguyễn Thái Bình, P. Nguyễn Thái Bình, TP. Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-post-merger            ) -> P=hồ chí minh D=nil W=bến thành | point=ok | preview=[NUM] Lê Lai, P. Bến Thành, TP.HCM
+  [OK  ] [deterministic               auto     conf=1.00] (hcmc-hem-post-merger            ) -> P=hồ chí minh D=nil W=sài gòn | point=ok | preview=[NUM] Đường Đồng Khởi, P. Sài Gòn, TP. Hồ Chí Minh
+  [OK  ] [deterministic               auto     conf=0.92] (hcmc-hem-no-diacritics          ) -> P=hồ chí minh D=1 W=bến nghé | point=ok | preview=[NUM] Ben Nghe P. Ben Nghe Q. [NUM] TP Ho Chi Minh
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-pii-post-merger        ) -> P=hồ chí minh D=nil W=đa kao | point=ok | preview=[NUM] Điện Biên Phủ, P. Đa Kao, TP.HCM giao trước 17h [PHONE]
+  [OK  ] [python-underthesea-fallback fallback conf=0.84] (hcmc-hem-typo-ward              ) -> P=hồ chí minh D=1 W=phạm ngũ lão | point=ok | preview=[NUM] Đường Bùi Viện, P. Pham Ngu Lo, Q. 1, HCM
+  [OK  ] [python-underthesea-fallback fallback conf=0.84] (hcmc-hem-typo-post-merger       ) -> P=hồ chí minh D=nil W=nguyễn thái bình | point=ok | preview=[NUM] Nguyễn Công Trứ, P. Nguyen Thai Bnh, TP.HCM
+  [OK  ] [deterministic               auto     conf=0.90] (hcmc-hem-unpunctuated-post-merger) -> P=hồ chí minh D=nil W=tân định | point=ok | preview=[NUM] Tran Quang Khai P Tan Dinh HCM
+
+--- Summary ---
+  Deterministic only | prov=40/42 dist=37/42 ward=33/42 full=33/42 (78.6%) | auto=32/42 (76.2%) prec=32/32 (100.0%)
+  Hybrid (+Python)   | prov=41/42 dist=39/42 ward=40/42 full=39/42 (92.9%) | auto=34/42 (81.0%) prec=34/34 (100.0%)
+  Python fallback    | invoked=10/42 | newly recovered exact matches=6
+
+--- Throughput ---
+  Deterministic only: 35483 addresses/s (28.2 us/address)
+  Hybrid (+Python):   1748 addresses/s (572.2 us/address)
+real 12.79
+user 30.27
+sys 2.36

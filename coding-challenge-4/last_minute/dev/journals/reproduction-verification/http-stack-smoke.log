@@ -1,0 +1,9 @@
+SMOKE jdk preview {:rps 3587.540471940949, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 65.799042, :error-sample {}, :p99-ms 65.732375, :wall-ms 139.37125, :p50-ms 2.065333}
+SMOKE jdk holds {:rps 3851.8538491094027, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 61.076, :error-sample {}, :p99-ms 59.252458, :wall-ms 129.807625, :p50-ms 1.965583}
+SMOKE jetty preview {:rps 3673.943617398098, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 64.562916, :error-sample {}, :p99-ms 62.305666, :wall-ms 136.093542, :p50-ms 2.192833}
+SMOKE jetty holds {:rps 3886.552828808821, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 59.871875, :error-sample {}, :p99-ms 57.482584, :wall-ms 128.648708, :p50-ms 1.934583}
+SMOKE httpkit preview {:rps 3832.766200196279, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 64.941542, :error-sample {}, :p99-ms 64.121166, :wall-ms 130.454083, :p50-ms 1.960625}
+SMOKE httpkit holds {:rps 3907.739581481716, :errors 0, :n 500, :conc 16, :error-rate 0.0, :max-ms 67.207584, :error-sample {}, :p99-ms 66.420833, :wall-ms 127.951208, :p50-ms 1.642417}
+real 15.50
+user 61.63
+sys 6.67
