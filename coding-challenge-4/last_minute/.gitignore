@@ -1,0 +1,21 @@
+# Build outputs
+target/
+*.jar
+*.class
+
+# Clojure / Babashka / tooling caches
+.cpcache/
+.clj-kondo/.cache/
+.lsp/.cache/
+.calva/
+.nrepl-port
+.mise/
+
+# Python spike caches
+__pycache__/
+*.py[cod]
+
+# OS / editor noise
+.DS_Store
+*.swp
+*~

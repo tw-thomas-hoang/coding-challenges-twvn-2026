@@ -1,0 +1,42 @@
+{:paths ["scripts"]
+ :tasks
+ {check {:doc "Run local checks (default: --docs; flags: --docs, --public-safe, --public-safe-generic, --all, --help)"
+         :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
+         :task (cli/main *command-line-args*)}
+  check:docs {:doc "Run doc-link/structure and heading-anchor checks"
+              :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
+              :task (cli/main ["--docs"])}
+  check:doc-links {:doc "Run doc-link, ADR-experiment symmetry, and experiment structure check"
+                   :requires ([last-minute.coding-challenge-4.checks.doc-links :as doc-links])
+                   :task (doc-links/main *command-line-args*)}
+  check:heading-links {:doc "Run local Markdown target and heading-anchor checks in README.md, AGENTS.md, GLOSSARY.md, and docs/"
+                       :requires ([last-minute.coding-challenge-4.checks.heading-links :as heading-links])
+                       :task (heading-links/main *command-line-args*)}
+  check:public-safe {:doc "Run full publication-safety scan (requires external private denylist)"
+                     :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
+                     :task (cli/main (into ["--public-safe"] *command-line-args*))}
+  check:public-safe-generic {:doc "Run generic-only publication scan (partial; skips private denylist)"
+                             :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
+                             :task (cli/main ["--public-safe-generic"])}
+  check:all {:doc "Run docs checks and full publication-safety scan (fails if denylist is missing)"
+             :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
+             :task (cli/main ["--all"])}
+  test:checks {:doc "Run seeded fixture and mode tests in $TMPDIR"
+               :requires ([last-minute.coding-challenge-4.checks.test-checks :as test-checks])
+               :task (test-checks/main *command-line-args*)}
+  check:engine {:doc "Run clj-kondo purity lint and engine tests with reflection guard"
+                :requires ([last-minute.coding-challenge-4.checks.engine :as engine])
+                :task (engine/main-check *command-line-args*)}
+  test:engine {:doc "Run Clojure engine tests (optional namespace filter args)"
+               :requires ([last-minute.coding-challenge-4.checks.engine :as engine])
+               :task (engine/main-test *command-line-args*)}
+  test:worked-examples {:doc "Run all 19 blocks (22 orders) of worked-examples.json through ./run.sh"
+                        :requires ([last-minute.coding-challenge-4.checks.worked-examples :as worked-examples])
+                        :task (worked-examples/main *command-line-args*)}
+  bench:load {:doc "Run AC-09 1,000,000-order acceptance benchmark (optional --with-oracle)"
+              :requires ([last-minute.coding-challenge-4.checks.load-bench :as load-bench])
+              :task (load-bench/main *command-line-args*)}
+  ext:demo {:doc "Run post-baseline last-room hold race and sequential preview-per-hold/book timing demo"
+            :task (shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "demo" "../data")}
+  ext:serve {:doc "Start post-baseline capacity-hold HTTP server (default port 8080)"
+             :task (apply shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "serve" *command-line-args*)}}}
