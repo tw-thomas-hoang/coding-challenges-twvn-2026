@@ -2,42 +2,11 @@
   "Computes last-mile arrival-time promises at a configured percentile (p50, p90, p95),
   evaluates Service Level Indicators (SLIs), internal Service Level Objectives (SLOs) with
   hub-day error budgets, and customer-facing Service Level Agreements (SLAs) with breach
-  credit exposure, and simulates regime sensitivity (normal, rush-hour, rain, ban-window).
+  credit exposure, and simulates regime sensitivity from data/ext/promise-policy.json.
   Always reports :last-mile-promise beside the brief's :promised-date, never replacing it."
   (:import [java.util Arrays Random]))
 
 (set! *warn-on-reflection* true)
-
-(def default-promise-policy
-  "Delegated default ETA percentile multipliers from docs/extensions/geography.md
-  Experiment 7 (10,000 held-out seeded Hanoi urban trips). Thomas and Grace to confirm
-  the target percentile and any customer-facing SLA terms."
-  {:percentile :p90
-   :multipliers {:shortest-path 1.00
-                 :p50 1.47
-                 :p80 1.86
-                 :p90 2.04
-                 :p95 2.21}})
-
-(def default-regime-assumptions
-  "Explicit synthetic traffic, weather, and ban-window assumptions for Hanoi last-mile
-  sensitivity analysis. Each regime multiplies free-flow GraphHopper route time by a
-  log-normal congestion factor (median-mult, sigma) and adds fixed stop/detour overhead:
-  - :normal      off-peak dry urban riding
-  - :rush-hour   Hanoi peak congestion (07:00-09:00, 16:30-19:00)
-  - :rain        monsoon rain + narrow alley slowdown
-  - :ban-window  truck-ban detour (+3.4 km) or micro-hub handover delay"
-  {:normal     {:median-mult 1.28 :sigma 0.18 :add-min 2.0}
-   :rush-hour  {:median-mult 1.78 :sigma 0.26 :add-min 3.5}
-   :rain       {:median-mult 1.58 :sigma 0.28 :add-min 5.0}
-   :ban-window {:median-mult 1.65 :sigma 0.22 :add-min 11.5}})
-
-(def default-mixed-hub-day-weights
-  "Share of hub-day trips by operating regime (sums to 1.00)."
-  [[:normal 0.50]
-   [:rush-hour 0.25]
-   [:rain 0.15]
-   [:ban-window 0.10]])
 
 (defn- round-1dp ^double [^double x]
   (/ (double (Math/round (* x 10.0))) 10.0))
@@ -50,19 +19,17 @@
         (aget sorted-vals idx)))))
 
 (defn compute-last-mile-promise
-  "Computes percentile ETA minutes from a routing result {:status :ok :duration-ms ...}.
-  Returns nil when `route-res` is not :ok."
-  [route-res {:keys [percentile multipliers]
-              :or {percentile (:percentile default-promise-policy)
-                   multipliers (:multipliers default-promise-policy)}}]
+  "Computes percentile ETA minutes from a routing result {:status :ok :duration-ms ...}
+  using `policy` loaded from data/ext/promise-policy.json. Returns nil when not :ok."
+  [route-res {:keys [percentile multipliers]}]
   (when (= :ok (:status route-res))
     (let [base-min (/ (double (:duration-ms route-res)) 60000.0)
           mult (double (or (get multipliers percentile)
                            (throw (ex-info (str "Unknown ETA percentile: " percentile)
                                            {:percentile percentile}))))
-          p50-mult (double (get multipliers :p50 1.47))
-          p90-mult (double (get multipliers :p90 2.04))
-          p95-mult (double (get multipliers :p95 2.21))]
+          p50-mult (double (get multipliers :p50))
+          p90-mult (double (get multipliers :p90))
+          p95-mult (double (get multipliers :p95))]
       {:percentile percentile
        :multiplier mult
        :base-route-min (round-1dp base-min)
@@ -123,12 +90,7 @@
            :p90-late-min (round-1dp (percentile-sorted late-arr 0.90))})))))
 
 (defn evaluate-slo-and-sla
-  "Separates internal SLO error-budget tracking from customer-facing SLA breach credits.
-  Options:
-  - :hub-day-orders   daily hub volume (e.g. 1000)
-  - :slo-target       internal on-time target (e.g. 0.90 or 0.95)
-  - :sla-grace-min    extra grace minutes beyond internal promise before SLA credit triggers
-  - :sla-credit-vnd   delegated illustrative credit per SLA breach (e.g. 15000 VND)"
+  "Separates internal SLO error-budget tracking from customer-facing SLA breach credits."
   [trips {:keys [hub-day-orders slo-target sla-grace-min sla-credit-vnd]
           :or {hub-day-orders 1000 slo-target 0.90 sla-grace-min 10.0 sla-credit-vnd 15000}}]
   (let [sli (evaluate-sli trips)
@@ -161,40 +123,40 @@
            :projected-sla-breaches proj-sla
            :projected-sla-credit-vnd (* proj-sla (long sla-credit-vnd)))))
 
-(defn- pick-mixed-regime [^Random rng]
+(defn- pick-mixed-regime [^Random rng weights]
   (let [u (.nextDouble rng)]
-    (loop [rem default-mixed-hub-day-weights acc 0.0]
+    (loop [rem weights acc 0.0]
       (let [[reg w] (first rem)
             next-acc (+ acc (double w))]
         (if (or (<= u next-acc) (nil? (next rem)))
           reg
           (recur (next rem) next-acc))))))
 
-(defn- sample-actual-min ^double [^Random rng ^double base-min regime-kw]
-  (let [{:keys [median-mult sigma add-min]} (get default-regime-assumptions regime-kw)
+(defn- sample-actual-min ^double [^Random rng ^double base-min regimes regime-kw]
+  (let [{:keys [median-mult sigma add-min]} (get regimes regime-kw)
         z (.nextGaussian rng)
         mult (* (double median-mult) (Math/exp (* (double sigma) z)))]
     (max base-min (+ (* base-min mult) (double add-min)))))
 
 (defn simulate-regime-trips
   "Generates `n-trips` deterministic synthetic last-mile trips from `base-route-mins`
-  under `regime` (:normal, :rush-hour, :rain, :ban-window, or :mixed-hub-day) and quotes
-  each trip using `percentile` (:p50, :p90, :p95) from `multipliers`."
-  [base-route-mins {:keys [regime n-trips seed percentile multipliers]
-                    :or {regime :mixed-hub-day
-                         n-trips 2000
-                         seed 42
-                         percentile :p90
-                         multipliers (:multipliers default-promise-policy)}}]
+  using `policy` loaded from data/ext/promise-policy.json."
+  [policy base-route-mins {:keys [regime n-trips seed percentile]
+                           :or {regime :mixed-hub-day
+                                n-trips 2000
+                                seed 42}}]
   (let [rng (Random. (long seed))
         bases (vec base-route-mins)
         nb (count bases)
-        mult (double (get multipliers percentile))]
+        pct (or percentile (:percentile policy))
+        mult (double (get-in policy [:multipliers pct]))
+        regimes (:regimes policy)
+        weights (:mixed-hub-day-weights policy)]
     (vec
      (for [_ (range (long n-trips))]
        (let [base-min (double (nth bases (.nextInt rng nb)))
-             reg (if (= :mixed-hub-day regime) (pick-mixed-regime rng) regime)
-             actual (sample-actual-min rng base-min reg)
+             reg (if (= :mixed-hub-day regime) (pick-mixed-regime rng weights) regime)
+             actual (sample-actual-min rng base-min regimes reg)
              promised (* base-min mult)]
          {:base-min base-min
           :regime reg
@@ -203,24 +165,21 @@
 
 (defn fit-promise-model
   "Calibrates a linear+buffer ETA promise model `promised = base * slope + buffer-min`
-  for `target-percentile` (e.g. 0.50, 0.90, 0.95) on `train-trips` ({:base-min :actual-min}).
-  Default slope 1.45 tracks urban driving congestion while `buffer-min` absorbs fixed
-  curb, alley, and handover delays that multiplicative-only promises miss on short legs."
-  ([train-trips target-percentile]
-   (fit-promise-model train-trips target-percentile 1.45))
-  ([train-trips target-percentile slope]
-   (let [s (double slope)
-         n (count train-trips)
-         residuals (double-array n)]
-     (loop [i 0 xs train-trips]
-       (when (seq xs)
-         (let [{:keys [base-min actual-min]} (first xs)]
-           (aset residuals i (- (double actual-min) (* s (double base-min)))))
-         (recur (inc i) (rest xs))))
-     (Arrays/sort residuals)
-     {:target-percentile (double target-percentile)
-      :slope s
-      :buffer-min (round-1dp (max 0.0 (percentile-sorted residuals (double target-percentile))))})))
+  for `target-percentile` on `train-trips` ({:base-min :actual-min}) using `slope` from
+  data/ext/promise-policy.json."
+  [train-trips target-percentile slope]
+  (let [s (double slope)
+        n (count train-trips)
+        residuals (double-array n)]
+    (loop [i 0 xs train-trips]
+      (when (seq xs)
+        (let [{:keys [base-min actual-min]} (first xs)]
+          (aset residuals i (- (double actual-min) (* s (double base-min)))))
+        (recur (inc i) (rest xs))))
+    (Arrays/sort residuals)
+    {:target-percentile (double target-percentile)
+     :slope s
+     :buffer-min (round-1dp (max 0.0 (percentile-sorted residuals (double target-percentile))))}))
 
 (defn apply-promise-model
   "Re-quotes each trip in `trips` using a calibrated `{:slope :buffer-min}` model."
@@ -230,3 +189,108 @@
     (mapv (fn [t]
             (assoc t :promised-min (+ (* s (double (:base-min t))) b)))
           trips)))
+
+(defn- summarize-samples
+  "Computes mean, sample SD, standard error (SE = sd / sqrt(n)), and 95% confidence
+  interval [mean - 2*SE, mean + 2*SE] over numeric `xs`."
+  [xs]
+  (let [n (count xs)]
+    (if (zero? n)
+      {:mean 0.0 :sd 0.0 :se 0.0 :ci95-low 0.0 :ci95-high 0.0}
+      (let [mean (/ (double (reduce + 0.0 (map double xs))) (double n))
+            var-sum (double (reduce (fn [^double acc x]
+                                      (let [d (- (double x) mean)]
+                                        (+ acc (* d d))))
+                                    0.0
+                                    xs))
+            sd (if (> n 1) (Math/sqrt (/ var-sum (double (dec n)))) 0.0)
+            se (/ sd (Math/sqrt (double n)))]
+        {:mean mean
+         :sd sd
+         :se se
+         :ci95-low (- mean (* 2.0 se))
+         :ci95-high (+ mean (* 2.0 se))}))))
+
+(defn evaluate-multi-seed
+  "Evaluates `model` ({:slope :buffer-min}) across multiple independent random `:seeds`
+  and reports mean, SE, and 95% CI ([mean - 2*SE, mean + 2*SE]) for business and
+  guardrail metrics."
+  [policy base-route-mins model {:keys [seeds n-trips-per-seed regime hub-day-orders slo-target]
+                                 :or {seeds [42 43 44 45 46 47 48 49 50 51]
+                                      n-trips-per-seed 10000
+                                      regime :mixed-hub-day
+                                      hub-day-orders 1000
+                                      slo-target 0.90}}]
+  (let [sla-grace (double (get-in policy [:sla :grace-min]))
+        sla-credit (long (get-in policy [:sla :credit-vnd]))
+        runs (mapv (fn [s]
+                     (let [raw (simulate-regime-trips policy base-route-mins
+                                                      {:regime regime :n-trips n-trips-per-seed :seed s})
+                           quoted (apply-promise-model raw model)]
+                       (evaluate-slo-and-sla quoted {:hub-day-orders hub-day-orders
+                                                     :slo-target slo-target
+                                                     :sla-grace-min sla-grace
+                                                     :sla-credit-vnd sla-credit})))
+                   seeds)]
+    {:seed-count (count seeds)
+     :n-trips-per-seed (long n-trips-per-seed)
+     :regime regime
+     :model model
+     :sli-on-time-rate (summarize-samples (map :sli-on-time-rate runs))
+     :late-rate (summarize-samples (map :late-rate runs))
+     :mean-promise-min (summarize-samples (map :mean-promise-min runs))
+     :mean-slack-early-min (summarize-samples (map :mean-slack-early-min runs))
+     :p90-late-min (summarize-samples (map :p90-late-min runs))
+     :projected-sla-breaches (summarize-samples (map :projected-sla-breaches runs))
+     :projected-sla-credit-vnd (summarize-samples (map :projected-sla-credit-vnd runs))}))
+
+(defn tune-promise-joint
+  "Jointly tunes `(slope, buffer-min)` across a 2D response-surface grid on `:train-seeds`
+  using satisficing guardrails (`min-sli` and `max-sla-breaches-per-1k`) while minimizing
+  the primary business metric (`mean-promise-min`)."
+  [policy base-route-mins {:keys [slopes target-percentile min-sli max-sla-breaches-per-1k
+                                  train-seeds n-trips-per-seed hub-day-orders]
+                           :or {slopes [1.00 1.15 1.30 1.45 1.60 1.75 1.90 2.05 2.20]
+                                target-percentile 0.90
+                                min-sli 0.90
+                                max-sla-breaches-per-1k 1
+                                train-seeds [101 102 103 104 105]
+                                n-trips-per-seed 4000
+                                hub-day-orders 1000}}]
+  (let [pooled-train (vec (mapcat (fn [s]
+                                    (simulate-regime-trips policy base-route-mins
+                                                           {:regime :mixed-hub-day
+                                                            :n-trips n-trips-per-seed
+                                                            :seed s}))
+                                  train-seeds))
+        sla-grace (double (get-in policy [:sla :grace-min]))
+        sla-credit (long (get-in policy [:sla :credit-vnd]))
+        candidates
+        (vec
+         (for [sl slopes
+               :let [base-m (fit-promise-model pooled-train target-percentile sl)
+                     b0 (double (:buffer-min base-m))]
+               delta [-0.3 0.0 0.3]
+               :let [b (round-1dp (max 0.0 (+ b0 (double delta))))
+                     m {:target-percentile (double target-percentile) :slope (double sl) :buffer-min b}
+                     ev (evaluate-slo-and-sla (apply-promise-model pooled-train m)
+                                              {:hub-day-orders hub-day-orders
+                                               :slo-target min-sli
+                                               :sla-grace-min sla-grace
+                                               :sla-credit-vnd sla-credit})
+                     feasible? (and (>= (double (:sli-on-time-rate ev)) (double min-sli))
+                                    (<= (long (:projected-sla-breaches ev)) (long max-sla-breaches-per-1k)))]]
+           {:model m
+            :feasible? feasible?
+            :train-sli (:sli-on-time-rate ev)
+            :train-mean-promise-min (:mean-promise-min ev)
+            :train-mean-slack-early-min (:mean-slack-early-min ev)
+            :train-p90-late-min (:p90-late-min ev)
+            :train-sla-breaches (:projected-sla-breaches ev)}))
+        feasible (filter :feasible? candidates)
+        best (first (sort-by (juxt :train-mean-promise-min :train-mean-slack-early-min :train-p90-late-min)
+                             (if (seq feasible) feasible candidates)))]
+    {:best-model (:model best)
+     :best-train best
+     :feasible-count (count feasible)
+     :candidates candidates}))

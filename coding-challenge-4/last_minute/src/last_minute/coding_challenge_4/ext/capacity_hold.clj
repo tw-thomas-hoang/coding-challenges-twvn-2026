@@ -3,19 +3,21 @@
   Clock-free: expiry is evaluated against explicit :now-epoch-s in each command."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [last-minute.coding-challenge-4.ext.data :as ext-data])
   (:import [java.io File FileWriter]))
 
 (set! *warn-on-reflection* true)
 
-;; Default demo policy: 900-second holds, zero overbooking, and 10 active holds per account
-;; within each hub state. :backfill-expired? records a decision only; expiry removes held
-;; weight from active sums and never moves existing later-day reservations.
+(defn load-policy
+  "Loads and validates capacity-hold policy JSON from `path` (default \"data/ext\")."
+  ([] (ext-data/load-capacity-hold-policy "data/ext"))
+  ([path] (ext-data/load-capacity-hold-policy path)))
+
+;; Loaded from data/ext/capacity-hold-policy.json (validated with Malli); no policy values
+;; are hardcoded in Clojure source.
 (def default-policy
-  {:hold-duration-s 900
-   :overbook-percent 0
-   :backfill-expired? false
-   :max-active-holds-per-account 10})
+  (load-policy))
 
 (defn empty-hub-state
   "Returns an empty single-hub state {:confirmed {} :holds {}}."

@@ -11,12 +11,13 @@ target/
 .nrepl-port
 .mise/
 
-# Python spike caches
+# Python spike caches & address-nlp virtualenv
 __pycache__/
 *.py[cod]
+.venv-address-nlp/
 
 # Extension map extracts and GraphHopper graph caches (never commit OSM data)
-data-ext/
+.map-cache/
 .gh-cache/
 *.osm.pbf
 

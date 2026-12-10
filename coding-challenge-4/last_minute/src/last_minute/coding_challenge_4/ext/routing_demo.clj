@@ -1,13 +1,15 @@
 (ns last-minute.coding-challenge-4.ext.routing-demo
-  "Minimal post-baseline routing extension demo behind `mise exec -- bb ext:routing-demo`.
-  Shows how to extend the challenge's ward-level seed data with free OpenStreetMap data
-  and in-process GraphHopper 11.1 inside an 8-hour box:
-  1. Minimal 2-vehicle EDN gate (motorbike or truck, or flag)
+  "City-agnostic post-baseline routing extension demo behind `mise exec -- bb ext:routing-demo`.
+  Loads all wards, truck-ban polygons, dated vehicle-fit boards, and promise policy once at
+  startup from `data/ext/` (validated with Malli). Contains no hardcoded city names.
+  For each city present in `data/ext/`, demonstrates:
+  1. Two-vehicle gate (motorbike or truck, or flag) with dated city ban windows
   2. Ward-level centroid bridge (reusing core.normalize/normalize-name)
-  3. In-process GraphHopper 11.1 (motorbike, truck, Hanoi peak truck-ban window, 50 m snap guard)
-  4. Ward-keyed route cache on one seeded Hanoi hub-day (5,000 orders)
-  5. Last-mile SLI / SLO / SLA sensitivity table (p50, p90, p95) beside promised_date."
+  3. In-process GraphHopper 11.1 (motorbike, truck, peak truck-ban polygon, 50 m snap guard)
+  4. Ward-keyed route cache on one seeded hub-day (5,000 orders) and ban-window snap impact
+  5. Calibrated last-mile SLI / SLO / SLA sensitivity table (p50, p90, p95) beside promised_date."
   (:require [clojure.java.io :as io]
+            [last-minute.coding-challenge-4.ext.data :as ext-data]
             [last-minute.coding-challenge-4.ext.routing-address :as raddr]
             [last-minute.coding-challenge-4.ext.routing-cache :as rcache]
             [last-minute.coding-challenge-4.ext.routing-graphhopper :as gh]
@@ -24,50 +26,90 @@
       (let [idx (min (dec n) (int (Math/floor (* p (double n)))))]
         (aget sorted-vals idx)))))
 
-(def ^:private sample-orders
-  [{:order-id "DEMO-BIKE-01"
-    :promised-date "2026-07-05"
-    :from {:province "TP. Hà Nội" :ward "Phường Kim Mã"}
-    :to {:province "Hà Nội" :ward "Phường Hàng Bạc"}
-    :chargeable-weight-g 4500
-    :actual-weight-g 4500
-    :dimensions {:length-cm 30 :width-cm 25 :height-cm 20}
-    :road-access :alley
-    :departure-hour-min [7 30]
-    :linehaul-km 4}
-   {:order-id "DEMO-TRUCK-PEAK-02"
-    :promised-date "2026-07-05"
-    :from {:province "Hà Nội" :ward "Kim Mã"}
-    :to {:province "Hà Nội" :ward "Hoàn Kiếm"}
-    :chargeable-weight-g 60000
-    :actual-weight-g 60000
-    :dimensions {:length-cm 80 :width-cm 60 :height-cm 50}
-    :road-access :main
-    :departure-hour-min [7 30]
-    :linehaul-km 6}
-   {:order-id "DEMO-TRUCK-MIDDAY-03"
-    :promised-date "2026-07-05"
-    :from {:province "Hà Nội" :ward "Kim Mã"}
-    :to {:province "Hà Nội" :ward "Hoàn Kiếm"}
-    :chargeable-weight-g 60000
-    :actual-weight-g 60000
-    :dimensions {:length-cm 80 :width-cm 60 :height-cm 50}
-    :road-access :main
-    :departure-hour-min [11 0]
-    :linehaul-km 6}
-   {:order-id "DEMO-FLAG-ALLEY-04"
-    :promised-date "2026-07-07"
-    :from {:province "Hà Nội" :ward "Bạch Mai"}
-    :to {:province "Hà Nội" :ward "Hàng Đào"}
-    :chargeable-weight-g 120000
-    :actual-weight-g 120000
-    :dimensions {:length-cm 100 :width-cm 70 :height-cm 60}
-    :road-access :alley
-    :departure-hour-min [11 0]
-    :linehaul-km 10}])
+(defn- build-sample-orders
+  "Builds four representative sample quotes for `city` using wards from `ward-table`
+  (one outside-ban origin to inside-ban destination) with no hardcoded city names."
+  [ward-table city]
+  (let [city-wards (mapv #(get ward-table %) (raddr/wards-for-city ward-table city))
+        outside (first (filter (complement :in-ban-zone?) city-wards))
+        inside (first (filter :in-ban-zone? city-wards))
+        inside-2 (or (second (filter :in-ban-zone? city-wards)) inside)
+        outside-2 (or (second (filter (complement :in-ban-zone?) city-wards)) outside)
+        c-name (:display-city outside)]
+    [{:order-id "DEMO-BIKE-01"
+      :city city
+      :promised-date "2026-07-05"
+      :from {:province c-name :ward (:display-ward outside)}
+      :to {:province c-name :ward (:display-ward inside-2)}
+      :chargeable-weight-g 4500
+      :actual-weight-g 4500
+      :dimensions {:length-cm 30 :width-cm 25 :height-cm 20}
+      :road-access :alley
+      :departure-hour-min [7 30]
+      :linehaul-km 4}
+     {:order-id "DEMO-TRUCK-PEAK-02"
+      :city city
+      :promised-date "2026-07-05"
+      :from {:province c-name :ward (:display-ward outside)}
+      :to {:province c-name :ward (:display-ward inside)}
+      :chargeable-weight-g 60000
+      :actual-weight-g 60000
+      :dimensions {:length-cm 80 :width-cm 60 :height-cm 50}
+      :road-access :main
+      :departure-hour-min [7 30]
+      :linehaul-km 6}
+     {:order-id "DEMO-TRUCK-MIDDAY-03"
+      :city city
+      :promised-date "2026-07-05"
+      :from {:province c-name :ward (:display-ward outside)}
+      :to {:province c-name :ward (:display-ward inside)}
+      :chargeable-weight-g 60000
+      :actual-weight-g 60000
+      :dimensions {:length-cm 80 :width-cm 60 :height-cm 50}
+      :road-access :main
+      :departure-hour-min [11 0]
+      :linehaul-km 6}
+     {:order-id "DEMO-FLAG-ALLEY-04"
+      :city city
+      :promised-date "2026-07-07"
+      :from {:province c-name :ward (:display-ward outside-2)}
+      :to {:province c-name :ward (:display-ward inside-2)}
+      :chargeable-weight-g 120000
+      :actual-weight-g 120000
+      :dimensions {:length-cm 100 :width-cm 70 :height-cm 60}
+      :road-access :alley
+      :departure-hour-min [11 0]
+      :linehaul-km 10}]))
 
-(defn- run-hub-day-benchmark [router key-mode n-orders]
-  (let [wards (vec (keys raddr/default-hanoi-wards))
+(defn- measure-ban-impact
+  "Measures truck-ban snap/block rate across 50 seeded ward-to-ward pairs during peak hour."
+  [router ward-table city board]
+  (let [wards (raddr/wards-for-city ward-table city)
+        rng (Random. 42)
+        n-pairs 50]
+    (loop [i 0 blocked 0 ok 0 detoured 0]
+      (if (= i n-pairs)
+        {:pairs n-pairs :blocked blocked :ok ok :detoured detoured
+         :blocked-pct (* 100.0 (/ (double blocked) (double n-pairs)))}
+        (let [w1 (nth wards (.nextInt rng (count wards)))
+              w2 (loop [c (nth wards (.nextInt rng (count wards)))]
+                   (if (= c w1) (recur (nth wards (.nextInt rng (count wards)))) c))
+              p1 (raddr/ward->seeded-point ward-table {:province (first w1) :ward (second w1)} (str "ban-o-" i))
+              p2 (raddr/ward->seeded-point ward-table {:province (first w2) :ward (second w2)} (str "ban-d-" i))
+              r-open (gh/route router {:board board :city city :from p1 :to p2
+                                       :vehicle :vehicle/truck :truck-class :light :departure-hour-min [11 0]})
+              r-peak (gh/route router {:board board :city city :from p1 :to p2
+                                       :vehicle :vehicle/truck :truck-class :light :departure-hour-min [7 30]})
+              is-blocked? (not= :ok (:status r-peak))
+              is-detoured? (and (= :ok (:status r-open)) (= :ok (:status r-peak))
+                                (> (- (double (:distance-m r-peak)) (double (:distance-m r-open))) 50.0))]
+          (recur (inc i)
+                 (if is-blocked? (inc blocked) blocked)
+                 (if is-blocked? ok (inc ok))
+                 (if is-detoured? (inc detoured) detoured)))))))
+
+(defn- run-hub-day-benchmark [router ward-table city board key-mode n-orders]
+  (let [wards (raddr/wards-for-city ward-table city)
         rng (Random. 2026)
         cached (rcache/make-cached-router #(gh/route router %) {:key-mode key-mode})
         lat-us (double-array n-orders)
@@ -78,12 +120,12 @@
       (let [w1 (nth wards (.nextInt rng (count wards)))
             w2 (loop [cand (nth wards (.nextInt rng (count wards)))]
                  (if (= cand w1) (recur (nth wards (.nextInt rng (count wards)))) cand))
-            p1 (raddr/ward->point raddr/default-hanoi-wards {:province (first w1) :ward (second w1)})
-            p2 (raddr/ward->point raddr/default-hanoi-wards {:province (first w2) :ward (second w2)})
+            p1 (raddr/ward->point ward-table {:province (first w1) :ward (second w1)})
+            p2 (raddr/ward->point ward-table {:province (first w2) :ward (second w2)})
             veh (if (< (.nextDouble rng) 0.70) :vehicle/motorbike :vehicle/truck)
             hm (nth hours (.nextInt rng (count hours)))
-            prof (gh/select-profile {:vehicle veh :truck-class :light :departure-hour-min hm})
-            req {:from p1 :to p2 :vehicle veh :departure-hour-min hm
+            prof (gh/select-profile board {:vehicle veh :city city :truck-class :light :departure-hour-min hm})
+            req {:board board :city city :from p1 :to p2 :vehicle veh :departure-hour-min hm
                  :time-bucket (if (= prof "vn_truck_ban") :peak-ban :open)}
             s0 (System/nanoTime)
             res (rcache/route! cached req)
@@ -106,38 +148,57 @@
        :p99-us (percentile lat-us 0.99)
        :base-mins (vec base-mins)})))
 
-(defn -main
-  "Runs the minimal post-baseline routing extension demo using data-ext/hanoi-center.osm.pbf
-  (or data-ext/vietnam-261209.osm.pbf if the Hanoi slice is absent)."
-  [& _args]
-  (let [pbf (or (System/getenv "CC4_OSM_PBF")
-                (if (.exists (io/file "data-ext/hanoi-center.osm.pbf"))
-                  "data-ext/hanoi-center.osm.pbf"
-                  "data-ext/vietnam-261209.osm.pbf"))]
-    (when-not (.exists (io/file pbf))
+(defn- resolve-pbf-for-slug [slug]
+  (let [env-pbf (System/getenv "CC4_OSM_PBF")
+        slice-pbf (str ".map-cache/" slug "-center.osm.pbf")
+        full-pbf ".map-cache/vietnam-261209.osm.pbf"]
+    (cond
+      (and env-pbf (.exists (io/file env-pbf))) env-pbf
+      (.exists (io/file slice-pbf)) slice-pbf
+      (.exists (io/file full-pbf)) full-pbf
+      :else nil)))
+
+(defn- run-city-demo! [ext-data board city-norm]
+  (let [ban-area (ext-data/truck-ban-area-on ext-data city-norm "2026-07-05")
+        slug (:city-slug ban-area)
+        display-city (:display-city ban-area)
+        pbf (resolve-pbf-for-slug slug)
+        promise-policy (:promise-policy ext-data)
+        sla-grace (double (get-in promise-policy [:sla :grace-min]))
+        sla-credit (long (get-in promise-policy [:sla :credit-vnd]))
+        slope (double (:calibration-slope promise-policy))
+        ward-table (:wards ext-data)]
+    (when-not pbf
       (binding [*out* *err*]
-        (println "ERROR: OSM extract not found at" pbf)
+        (println "ERROR: OSM extract not found for" display-city "(expected .map-cache/" (str slug "-center.osm.pbf") "or .map-cache/vietnam-261209.osm.pbf)")
         (println "Run `mise exec -- bb ext:fetch-osm` first."))
       (System/exit 2))
     (let [router (gh/open-router! {:osm-pbf pbf
-                                   :graph-cache-dir ".gh-cache/hanoi-demo"
+                                   :graph-cache-dir (str ".map-cache/gh-cache/" slug "-demo")
+                                   :ban-area ban-area
                                    :snap-threshold-m 50.0})]
       (try
-        (println "=== CC4 Minimal Routing Extension Demo (free OSM + in-process GraphHopper 11.1) ===")
+        (println (format "\n=== CC4 Routing Extension Demo: %s (decision %s, effective %s) ==="
+                         display-city (:decision-number ban-area) (str (:effective-from ban-area))))
         (println "OSM extract:" pbf)
         (println "\n--- 1. End-to-end sample quotes (2-vehicle gate + ward bridge + routing + p90/p50 promise) ---")
-        (let [cached (rcache/make-cached-router #(gh/route router %) {:key-mode :ward})]
-          (doseq [o sample-orders]
-            (let [from-pt (raddr/ward->point raddr/default-hanoi-wards (:from o))
-                  to-pt (raddr/ward->point raddr/default-hanoi-wards (:to o))
-                  fit (vf/decide-vehicle vf/default-policy
+        (let [cached (rcache/make-cached-router #(gh/route router %) {:key-mode :ward})
+              orders (build-sample-orders ward-table city-norm)]
+          (doseq [o orders]
+            (let [from-pt (raddr/ward->point ward-table (:from o))
+                  to-pt (raddr/ward->point ward-table (:to o))
+                  fit (vf/decide-vehicle board
                                          (assoc o :in-ban-zone? (boolean (:in-ban-zone? to-pt))))
                   last-mile-veh (or (:vehicle fit) :vehicle/truck)
-                  prof (gh/select-profile {:vehicle last-mile-veh
+                  prof (gh/select-profile board
+                                          {:vehicle last-mile-veh
+                                           :city city-norm
                                            :truck-class :light
                                            :departure-hour-min (:departure-hour-min o)})
                   route-res (rcache/route! cached
-                                           {:from from-pt
+                                           {:board board
+                                            :city city-norm
+                                            :from from-pt
                                             :to to-pt
                                             :vehicle last-mile-veh
                                             :departure-hour-min (:departure-hour-min o)
@@ -145,7 +206,7 @@
                   enriched (rprom/attach-last-mile-promise
                             {:order-id (:order-id o) :promised-date (:promised-date o)}
                             route-res
-                            rprom/default-promise-policy)]
+                            promise-policy)]
               (println (format "  %-22s | gate=%-6s (%s) | route=%-13s profile=%-12s dist=%s | promised_date=%s | last_mile_p90=%s (p50=%s)"
                                (:order-id o)
                                (name (:decision fit))
@@ -163,8 +224,15 @@
                                  (format "%.1fmin" (double (:p50-eta-min lm)))
                                  "n/a"))))))
 
-        (println "\n--- 2. Seeded Hanoi hub-day cache benchmark (5,000 orders across 12 wards) ---")
-        (let [res (run-hub-day-benchmark router :ward 5000)]
+        (let [ban-res (measure-ban-impact router ward-table city-norm board)]
+          (println "\n--- 2. Peak truck-ban impact (50 seeded pairs at 50 m snap guard) ---")
+          (println (format "  blocked/snap-rejected=%d/%d (%.1f%%) | ok=%d | detoured(>50m)=%d"
+                           (:blocked ban-res) (:pairs ban-res) (double (:blocked-pct ban-res))
+                           (:ok ban-res) (:detoured ban-res))))
+
+        (let [city-ward-count (count (raddr/wards-for-city ward-table city-norm))
+              res (run-hub-day-benchmark router ward-table city-norm board :ward 5000)]
+          (println (format "\n--- 3. Seeded hub-day cache benchmark (5,000 orders across %d wards) ---" city-ward-count))
           (println (format "  ward-keyed cache | hit=%.2f%% (%d/%d, %d entries) | total=%.1f ms | p50=%.1f us p95=%.1f us p99=%.1f us"
                            (* 100.0 (double (:hit-rate res)))
                            (:hits res) (:n res) (:entries res)
@@ -173,28 +241,29 @@
                            (double (:p95-us res))
                            (double (:p99-us res))))
 
-          (println "\n--- 3. Calibrated Hanoi SLO / SLA candidates (10,000 held-out trips; trained on separate 10,000 trips) ---")
-          (let [train-trips (rprom/simulate-regime-trips (:base-mins res)
+          (println "\n--- 4. Calibrated SLO / SLA candidates (10,000 held-out trips; trained on separate 10,000 trips) ---")
+          (let [train-trips (rprom/simulate-regime-trips promise-policy (:base-mins res)
                                                          {:regime :mixed-hub-day :n-trips 10000 :seed 101 :percentile :p90})
-                held-out (rprom/simulate-regime-trips (:base-mins res)
+                held-out (rprom/simulate-regime-trips promise-policy (:base-mins res)
                                                       {:regime :mixed-hub-day :n-trips 10000 :seed 42 :percentile :p90})
-                naive-ev (rprom/evaluate-slo-and-sla held-out {:hub-day-orders 1000 :slo-target 0.90 :sla-grace-min 10.0 :sla-credit-vnd 15000})
-                model-p90 (rprom/fit-promise-model train-trips 0.90)]
-            (println (format "  naive 2.04x | SLI=%.2f%% late=%.2f%% | promise=%.1fmin | SLA(+10m) breaches=%d/1k (%d VND/day)"
+                naive-ev (rprom/evaluate-slo-and-sla held-out {:hub-day-orders 1000 :slo-target 0.90 :sla-grace-min sla-grace :sla-credit-vnd sla-credit})
+                model-p90 (rprom/fit-promise-model train-trips 0.90 slope)]
+            (println (format "  naive 2.04x | SLI=%.2f%% late=%.2f%% | promise=%.1fmin | SLA(+%.0fm) breaches=%d/1k (%d VND/day)"
                              (* 100.0 (double (:sli-on-time-rate naive-ev)))
                              (* 100.0 (double (:late-rate naive-ev)))
                              (double (:mean-promise-min naive-ev))
+                             sla-grace
                              (long (:projected-sla-breaches naive-ev))
                              (long (:projected-sla-credit-vnd naive-ev))))
             (doseq [[label target] [["p50" 0.50] ["p90" 0.90] ["p95" 0.95]]]
-              (let [m (rprom/fit-promise-model train-trips target)
+              (let [m (rprom/fit-promise-model train-trips target slope)
                     quoted (rprom/apply-promise-model held-out m)
                     ev (rprom/evaluate-slo-and-sla quoted {:hub-day-orders 1000
                                                            :slo-target target
-                                                           :sla-grace-min 10.0
-                                                           :sla-credit-vnd 15000})]
-                (println (format "  %-4s (1.45x+%4.1fm) | SLI=%.2f%% late=%.2f%% | promise=%.1fmin slack=%.1fmin p90_late=%.1fmin | budget=%d/1k proj_late=%d/1k | SLA(+10m) breaches=%d/1k (%d VND/day)"
-                                 label
+                                                           :sla-grace-min sla-grace
+                                                           :sla-credit-vnd sla-credit})]
+                (println (format "  %-4s (%.2fx+%4.1fm) | SLI=%.2f%% late=%.2f%% | promise=%.1fmin slack=%.1fmin p90_late=%.1fmin | budget=%d/1k proj_late=%d/1k | SLA(+%.0fm) breaches=%d/1k (%d VND/day)"
+                                 label slope
                                  (double (:buffer-min m))
                                  (* 100.0 (double (:sli-on-time-rate ev)))
                                  (* 100.0 (double (:late-rate ev)))
@@ -203,26 +272,49 @@
                                  (double (:p90-late-min ev))
                                  (long (:error-budget-parcels ev))
                                  (long (:projected-late-parcels ev))
+                                 sla-grace
                                  (long (:projected-sla-breaches ev))
                                  (long (:projected-sla-credit-vnd ev))))))
 
-            (println (format "\n--- 4. Regime sensitivity under calibrated p90 promise (1.45x + %.1f min, 10,000 trips/regime) ---"
-                             (double (:buffer-min model-p90))))
+            (println (format "\n--- 5. Regime sensitivity under calibrated p90 promise (%.2fx + %.1f min, 10,000 trips/regime) ---"
+                             slope (double (:buffer-min model-p90))))
             (doseq [reg [:normal :rush-hour :rain :ban-window :mixed-hub-day]]
-              (let [raw (rprom/simulate-regime-trips (:base-mins res)
+              (let [raw (rprom/simulate-regime-trips promise-policy (:base-mins res)
                                                      {:regime reg :n-trips 10000 :seed 42 :percentile :p90})
                     quoted (rprom/apply-promise-model raw model-p90)
                     ev (rprom/evaluate-slo-and-sla quoted {:hub-day-orders 1000
                                                            :slo-target 0.90
-                                                           :sla-grace-min 10.0
-                                                           :sla-credit-vnd 15000})]
-                (println (format "  %-14s | SLI=%.2f%% late=%.2f%% | burn=%.1fx of 100/1k budget | p90_late=%.1fmin | SLA(+10m) breaches=%d/1k (%d VND/day)"
+                                                           :sla-grace-min sla-grace
+                                                           :sla-credit-vnd sla-credit})]
+                (println (format "  %-14s | SLI=%.2f%% late=%.2f%% | burn=%.1fx of 100/1k budget | p90_late=%.1fmin | SLA(+%.0fm) breaches=%d/1k (%d VND/day)"
                                  (name reg)
                                  (* 100.0 (double (:sli-on-time-rate ev)))
                                  (* 100.0 (double (:late-rate ev)))
                                  (double (:budget-burn-ratio ev))
                                  (double (:p90-late-min ev))
+                                 sla-grace
                                  (long (:projected-sla-breaches ev))
                                  (long (:projected-sla-credit-vnd ev))))))))
         (finally
           (gh/close-router! router))))))
+
+(defn -main
+  "Runs the city-agnostic routing extension demo for all cities in `data/ext/` (or a single
+  city selected via `--city <slug>`)."
+  [& args]
+  (let [ext-data (ext-data/load-ext-data "data/ext")
+        board (ext-data/vehicle-fit-board-on ext-data "2026-07-05")
+        arg-vec (vec args)
+        filter-slug (->> (partition 2 1 arg-vec)
+                         (some (fn [[k v]] (when (= k "--city") v))))
+        target-cities (if filter-slug
+                        (filterv (fn [c]
+                                   (= filter-slug (:city-slug (ext-data/truck-ban-area-on ext-data c "2026-07-05"))))
+                                 (:cities ext-data))
+                        (:cities ext-data))]
+    (when (empty? target-cities)
+      (binding [*out* *err*]
+        (println "ERROR: No city in data/ext/ matched --city" filter-slug))
+      (System/exit 2))
+    (doseq [city target-cities]
+      (run-city-demo! ext-data board city))))

@@ -1,0 +1,128 @@
+[
+  {
+    "effective_from": "2018-08-01",
+    "tier_order": ["motorbike", "truck"],
+    "vehicles": {
+      "motorbike": {
+        "enabled": true,
+        "max_chargeable_g": 20000,
+        "max_actual_g": 20000,
+        "max_dims_cm": [50, 40, 50],
+        "max_linehaul_km": 25,
+        "allowed_in_alley": true,
+        "ban_exempt": true
+      },
+      "truck": {
+        "enabled": true,
+        "max_chargeable_g": 5000000,
+        "max_actual_g": 5000000,
+        "max_dims_cm": [400, 200, 200],
+        "max_linehaul_km": 10000,
+        "allowed_in_alley": false,
+        "ban_exempt": false
+      }
+    },
+    "city_truck_bans": {
+      "Hà Nội": {
+        "decision_number": "06/2013/QĐ-UBND",
+        "heavy_threshold_g": 1250000,
+        "windows": {
+          "light": [[360, 540], [990, 1260]],
+          "heavy": [[360, 1260]]
+        }
+      },
+      "Hồ Chí Minh": {
+        "decision_number": "23/2018/QĐ-UBND",
+        "heavy_threshold_g": 2500000,
+        "windows": {
+          "light": [[360, 540], [960, 1200]],
+          "heavy": [[360, 1320]]
+        }
+      }
+    }
+  },
+  {
+    "effective_from": "2019-09-26",
+    "tier_order": ["motorbike", "truck"],
+    "vehicles": {
+      "motorbike": {
+        "enabled": true,
+        "max_chargeable_g": 20000,
+        "max_actual_g": 20000,
+        "max_dims_cm": [50, 40, 50],
+        "max_linehaul_km": 25,
+        "allowed_in_alley": true,
+        "ban_exempt": true
+      },
+      "truck": {
+        "enabled": true,
+        "max_chargeable_g": 5000000,
+        "max_actual_g": 5000000,
+        "max_dims_cm": [400, 200, 200],
+        "max_linehaul_km": 10000,
+        "allowed_in_alley": false,
+        "ban_exempt": false
+      }
+    },
+    "city_truck_bans": {
+      "Hà Nội": {
+        "decision_number": "06/2013/QĐ-UBND",
+        "heavy_threshold_g": 1250000,
+        "windows": {
+          "light": [[360, 540], [990, 1260]],
+          "heavy": [[360, 1260]]
+        }
+      },
+      "Hồ Chí Minh": {
+        "decision_number": "23/2019/QĐ-UBND",
+        "heavy_threshold_g": 2500000,
+        "windows": {
+          "light": [[360, 540], [960, 1200]],
+          "heavy": [[360, 1320]]
+        }
+      }
+    }
+  },
+  {
+    "effective_from": "2026-01-15",
+    "tier_order": ["motorbike", "truck"],
+    "vehicles": {
+      "motorbike": {
+        "enabled": true,
+        "max_chargeable_g": 20000,
+        "max_actual_g": 20000,
+        "max_dims_cm": [50, 40, 50],
+        "max_linehaul_km": 25,
+        "allowed_in_alley": true,
+        "ban_exempt": true
+      },
+      "truck": {
+        "enabled": true,
+        "max_chargeable_g": 5000000,
+        "max_actual_g": 5000000,
+        "max_dims_cm": [400, 200, 200],
+        "max_linehaul_km": 10000,
+        "allowed_in_alley": false,
+        "ban_exempt": false
+      }
+    },
+    "city_truck_bans": {
+      "Hà Nội": {
+        "decision_number": "01/2026/QĐ-UBND",
+        "heavy_threshold_g": 2000000,
+        "windows": {
+          "light": [[360, 540], [960, 1170]],
+          "heavy": [[360, 1260]]
+        }
+      },
+      "Hồ Chí Minh": {
+        "decision_number": "23/2019/QĐ-UBND",
+        "heavy_threshold_g": 2500000,
+        "windows": {
+          "light": [[360, 540], [960, 1200]],
+          "heavy": [[360, 1320]]
+        }
+      }
+    }
+  }
+]

@@ -40,13 +40,15 @@
             :task (shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "demo" "../data")}
   ext:serve {:doc "Start post-baseline capacity-hold HTTP server (default port 8080)"
              :task (apply shell "clojure" "-M" "-m" "last-minute.coding-challenge-4.ext.http-server" "serve" *command-line-args*)}
-  ext:fetch-osm {:doc "Download pinned Geofabrik Vietnam OSM extract into data-ext/ and verify SHA-256 (optional --source <local-pbf>)"
+  ext:fetch-osm {:doc "Download pinned Geofabrik Vietnam OSM extract into .map-cache/ and verify SHA-256 (also verifies pinned city slices if present; optional --source <local-pbf>)"
                  :requires ([babashka.fs :as fs]
                             [babashka.process :as process]
                             [clojure.string :as str])
                  :task (let [url "https://download.geofabrik.de/asia/vietnam/vietnam-261209.osm.pbf"
                              expected-sha "e950bfff45f3f4c2083d8b66be3e16b5fa3f6a2faa5c4d1c097bd8f9b9273ddf"
-                             out-dir "data-ext"
+                             slice-shas {"hanoi-center.osm.pbf" "9611cf25f380f6040c5311f64f476f8a2e5a9a3ffa9b4e7953187f6b1bd58b93"
+                                         "hcmc-center.osm.pbf"  "7966fa94a8b4ba43f2ccc479875223cf4f7c3c2bff984fb84325a76f1da2fdea"}
+                             out-dir ".map-cache"
                              out-file (str out-dir "/vietnam-261209.osm.pbf")
                              args (vec *command-line-args*)
                              local-src (->> (partition 2 1 args)
@@ -70,14 +72,26 @@
                              (process/shell "curl" "-fsSL" "-o" out-file url)))
                          (let [actual-sha (sha256-of out-file)]
                            (if (= expected-sha actual-sha)
-                             (println "SHA-256 verified:" actual-sha)
+                             (println "SHA-256 verified:" out-file actual-sha)
                              (do
                                (fs/delete-if-exists out-file)
                                (binding [*out* *err*]
                                  (println "ERROR: SHA-256 mismatch for" out-file)
                                  (println "  expected:" expected-sha)
                                  (println "  actual:  " actual-sha))
-                               (System/exit 1)))))}
+                               (System/exit 1))))
+                         (doseq [[fname exp] slice-shas]
+                           (let [p (str out-dir "/" fname)]
+                             (when (fs/exists? p)
+                               (let [act (sha256-of p)]
+                                 (if (= exp act)
+                                   (println "SHA-256 verified:" p act)
+                                   (do
+                                     (binding [*out* *err*]
+                                       (println "ERROR: SHA-256 mismatch for" p)
+                                       (println "  expected:" exp)
+                                       (println "  actual:  " act))
+                                     (System/exit 1))))))))}
   test:routing {:doc "Run in-process GraphHopper routing integration and property tests (uses :ext-routing-test alias)"
                 :requires ([babashka.process :as process]
                            [clojure.string :as str])
@@ -97,4 +111,30 @@
                               (System/exit 1))
                           :else nil))}
   ext:routing-demo {:doc "Run end-to-end vehicle-fit + cached in-process GraphHopper routing + p90 promise demo"
-                    :task (apply shell "clojure" "-M:ext-routing" "-m" "last-minute.coding-challenge-4.ext.routing-demo" *command-line-args*)}}}
+                    :task (apply shell "clojure" "-M:ext-routing" "-m" "last-minute.coding-challenge-4.ext.routing-demo" *command-line-args*)}
+  ext:setup-address-nlp {:doc "Create .venv-address-nlp from hashed data/ext/address-nlp-requirements.txt (Python 3.14)"
+                         :requires ([babashka.process :as process])
+                         :task (do
+                                 (process/shell "uv" "venv" ".venv-address-nlp" "--python" "3.14")
+                                 (process/shell "uv" "pip" "install" "--python" ".venv-address-nlp/bin/python"
+                                                "--require-hashes" "-r" "data/ext/address-nlp-requirements.txt"))}
+  test:address {:doc "Run libpython-clj + underthesea Vietnamese address normalizer tests (uses :ext-address-nlp-test alias)"
+                :requires ([babashka.process :as process]
+                           [clojure.string :as str])
+                :task (let [cmd ["clojure" "-M:test:ext-address-nlp-test"
+                                 "-m" "last-minute.coding-challenge-4.test-runner"
+                                 "last-minute.coding-challenge-4.ext-address-nlp-python-test"]
+                            res (apply process/shell {:continue true :out :string :err :string} cmd)
+                            out (or (:out res) "")
+                            err (or (:err res) "")
+                            combined (str out "\n" err)]
+                        (when-not (str/blank? out) (print out) (flush))
+                        (when-not (str/blank? err) (binding [*out* *err*] (println (str/trimr err))))
+                        (cond
+                          (not (zero? (:exit res))) (System/exit (:exit res))
+                          (str/includes? combined "Reflection warning")
+                          (do (binding [*out* *err*] (println "FAIL: Reflection warnings detected during address test run."))
+                              (System/exit 1))
+                          :else nil))}
+  ext:address-eval {:doc "Run Vietnamese address normalisation evaluation (deterministic gazetteer + libpython-clj underthesea fallback)"
+                    :task (apply shell "clojure" "-M:ext-address-nlp" "-m" "last-minute.coding-challenge-4.ext.address-nlp-python" *command-line-args*)}}}

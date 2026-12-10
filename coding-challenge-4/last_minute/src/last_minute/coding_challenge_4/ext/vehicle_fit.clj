@@ -1,63 +1,28 @@
 (ns last-minute.coding-challenge-4.ext.vehicle-fit
-  "Data-driven vehicle-fit gate evaluated before street routing.
-  Encodes carrier weight/dimension limits and Hanoi Decision 01/2026/QĐ-UBND truck-ban
-  windows in an EDN policy table. Every threshold in `default-policy` is a delegated
-  default from docs/extensions/vehicle-fit.md and geography.md pending owner confirmation."
-  (:require [clojure.edn :as edn]))
+  "Data-driven two-vehicle gate (motorbike or truck, or flag) evaluated before street
+  routing. Consumes a dated vehicle-fit board loaded from data/ext/vehicle-fit-boards.json
+  via core.temporal/board-on-or-before. Contains no hardcoded city names or policy values."
+  (:require [last-minute.coding-challenge-4.core.normalize :as norm]))
 
 (set! *warn-on-reflection* true)
-
-(def default-policy
-  "Delegated default vehicle-fit EDN table for the minimal two-vehicle demo (motorbike and
-  truck) using carrier and legal figures from vehicle-fit.md and geography.md."
-  {:tier-order [:vehicle/motorbike :vehicle/truck]
-   :vehicles
-   {:vehicle/motorbike
-    {:enabled? true
-     :max-chargeable-g 20000
-     :max-actual-g 20000
-     :max-dims-cm [50 40 50]
-     :max-linehaul-km 25
-     :allowed-in-alley? true
-     :ban-exempt? true}
-    :vehicle/truck
-    {:enabled? true
-     :max-chargeable-g 5000000
-     :max-actual-g 5000000
-     :max-dims-cm [400 200 200]
-     :max-linehaul-km 10000
-     :allowed-in-alley? false
-     :ban-exempt? false}}
-   :truck-ban
-   {:heavy-threshold-g 2000000
-    :windows
-    {:light [[360 540] [960 1170]]   ;; 06:00-09:00 and 16:00-19:30 (Hanoi Decision 01/2026)
-     :heavy [[360 1260]]}}})         ;; 06:00-21:00 (Hanoi Decision 01/2026)
-
-(defn load-policy-edn
-  "Parses a vehicle-fit EDN policy string using `clojure.edn/read-string` and validates
-  required top-level keys (:tier-order, :vehicles, :truck-ban)."
-  [edn-str]
-  (let [p (edn/read-string edn-str)]
-    (when-not (and (map? p)
-                   (vector? (:tier-order p))
-                   (map? (:vehicles p))
-                   (map? (:truck-ban p)))
-      (throw (ex-info "Invalid vehicle-fit EDN policy: requires :tier-order, :vehicles, :truck-ban"
-                      {:keys (when (map? p) (keys p))})))
-    p))
 
 (defn hour-min->minutes
   "Converts [hour minute] (0..23, 0..59) to minutes since midnight."
   ^long [[h m]]
   (+ (* 60 (long h)) (long m)))
 
+(defn city-ban-config
+  "Returns the truck-ban config for normalized `city` in `board`, or nil if absent."
+  [board city]
+  (when (some? city)
+    (get-in board [:city-truck-bans (norm/normalize-name city)])))
+
 (defn truck-banned?
   "Returns true when `departure-hour-min` falls inside any half-open [start end) ban window
-  for `truck-class` (:light or :heavy) in `policy`."
-  [policy truck-class departure-hour-min]
+  for `city` and `truck-class` (:light or :heavy) in `board`."
+  [board city truck-class departure-hour-min]
   (let [t (hour-min->minutes departure-hour-min)
-        windows (get-in policy [:truck-ban :windows truck-class])]
+        windows (get-in (city-ban-config board city) [:windows truck-class])]
     (boolean
      (some (fn [[start-m end-m]]
              (and (>= t (long start-m))
@@ -65,13 +30,14 @@
            windows))))
 
 (defn truck-class-for-weight
-  "Returns :heavy when `chargeable-weight-g` meets or exceeds the policy heavy threshold,
-  else :light."
-  [policy chargeable-weight-g]
-  (let [thresh (long (get-in policy [:truck-ban :heavy-threshold-g] 2000000))]
-    (if (>= (long chargeable-weight-g) thresh)
+  "Returns :heavy when `chargeable-weight-g` meets or exceeds the city's heavy threshold
+  in `board`, else :light."
+  [board city chargeable-weight-g]
+  (if-let [thresh (:heavy-threshold-g (city-ban-config board city))]
+    (if (>= (long chargeable-weight-g) (long thresh))
       :heavy
-      :light)))
+      :light)
+    :light))
 
 (defn- dims-fit?
   [dimensions max-dims-cm]
@@ -94,15 +60,16 @@
          (dims-fit? dimensions (:max-dims-cm vehicle-cfg)))))
 
 (defn- fits-single-leg?
-  [policy vehicle-cfg parcel]
-  (let [{:keys [road-access departure-hour-min in-ban-zone? linehaul-km chargeable-weight-g]} parcel
+  [board vehicle-cfg parcel]
+  (let [{:keys [city road-access departure-hour-min in-ban-zone? linehaul-km chargeable-weight-g]} parcel
         lh (long (or linehaul-km 0))
         alley? (= :alley road-access)
         banned? (and (boolean in-ban-zone?)
                      (not (:ban-exempt? vehicle-cfg))
                      (some? departure-hour-min)
-                     (truck-banned? policy
-                                    (truck-class-for-weight policy chargeable-weight-g)
+                     (truck-banned? board
+                                    city
+                                    (truck-class-for-weight board city chargeable-weight-g)
                                     departure-hour-min))]
     (and (fits-vehicle-capacity? vehicle-cfg parcel)
          (<= lh (long (:max-linehaul-km vehicle-cfg)))
@@ -116,21 +83,21 @@
     :fits-vehicle))
 
 (defn decide-vehicle
-  "Evaluates `parcel` against `policy` EDN table and returns a discriminated decision map:
+  "Evaluates `parcel` against a dated `board` loaded from data/ext/vehicle-fit-boards.json
+  and returns a discriminated decision map:
   - {:decision :assign :vehicle :vehicle/motorbike|:vehicle/truck :reason <kw>}
   - {:decision :flag   :reason <kw>}
 
-  No split-leg routing lives here; two-leg split policy is owned separately.
-  Input keys: :chargeable-weight-g, :actual-weight-g (optional), :dimensions (:dims/absent
-  or {:length-cm :width-cm :height-cm}), :road-access (:main or :alley),
+  Input keys: :city, :chargeable-weight-g, :actual-weight-g (optional), :dimensions
+  (:dims/absent or {:length-cm :width-cm :height-cm}), :road-access (:main or :alley),
   :departure-hour-min ([h m] or nil), :in-ban-zone? (boolean), :linehaul-km (long)."
-  [policy parcel]
-  (let [vehicles (:vehicles policy)
-        tier-order (:tier-order policy)
+  [board parcel]
+  (let [vehicles (:vehicles board)
+        tier-order (:tier-order board)
         direct-match (first
                       (keep (fn [v-kw]
                               (let [cfg (get vehicles v-kw)]
-                                (when (and cfg (fits-single-leg? policy cfg parcel))
+                                (when (and cfg (fits-single-leg? board cfg parcel))
                                   v-kw)))
                             tier-order))]
     (if direct-match
@@ -142,10 +109,12 @@
             bike-cap? (and bike-cfg (fits-vehicle-capacity? bike-cfg parcel))
             truck-cap? (and truck-cfg (fits-vehicle-capacity? truck-cfg parcel))
             alley? (= :alley (:road-access parcel))
+            city (:city parcel)
             banned? (and (boolean (:in-ban-zone? parcel))
                          (some? (:departure-hour-min parcel))
-                         (truck-banned? policy
-                                        (truck-class-for-weight policy (:chargeable-weight-g parcel))
+                         (truck-banned? board
+                                        city
+                                        (truck-class-for-weight board city (:chargeable-weight-g parcel))
                                         (:departure-hour-min parcel)))]
         (cond
           (not truck-cap?)

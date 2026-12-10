@@ -1,0 +1,27 @@
+{
+  "default_percentile": "p90",
+  "calibration_slope": 1.45,
+  "multipliers": {
+    "shortest_path": 1.00,
+    "p50": 1.47,
+    "p80": 1.86,
+    "p90": 2.04,
+    "p95": 2.21
+  },
+  "sla": {
+    "grace_min": 10.0,
+    "credit_vnd": 15000
+  },
+  "regimes": {
+    "normal":     {"median_mult": 1.28, "sigma": 0.18, "add_min": 2.0},
+    "rush_hour":  {"median_mult": 1.78, "sigma": 0.26, "add_min": 3.5},
+    "rain":       {"median_mult": 1.58, "sigma": 0.28, "add_min": 5.0},
+    "ban_window": {"median_mult": 1.65, "sigma": 0.22, "add_min": 11.5}
+  },
+  "mixed_hub_day_weights": [
+    ["normal", 0.50],
+    ["rush_hour", 0.25],
+    ["rain", 0.15],
+    ["ban_window", 0.10]
+  ]
+}

@@ -1,8 +1,8 @@
 (ns last-minute.coding-challenge-4.ext.routing-graphhopper
-  "In-process GraphHopper 11.1 routing adapter for central Hanoi last-mile routing.
+  "In-process GraphHopper 11.1 routing adapter for last-mile routing.
   Isolated behind the :ext-routing deps.edn alias so the judged uberjar never includes
-  GraphHopper. Enforces turn costs, Hanoi Decision 01/2026/QĐ-UBND truck-ban windows,
-  and a silent-snap guard (rejecting routes whose snapped endpoint exceeds threshold)."
+  GraphHopper. Reads truck-ban polygons from data/ext/truck-ban-areas.geojson and dated
+  ban windows from data/ext/vehicle-fit-boards.json; contains no hardcoded city names."
   (:require [clojure.string :as str]
             [jsonista.core :as json]
             [last-minute.coding-challenge-4.ext.vehicle-fit :as vf])
@@ -15,15 +15,6 @@
            [java.util List Map]))
 
 (set! *warn-on-reflection* true)
-
-(def hanoi-ban-polygon-ring
-  "Central Hanoi ban polygon (Hoàn Kiếm + inner Ba Đình/Đống Đa core) from
-  docs/extensions/geography.md Experiment 4, modelling Decision 01/2026/QĐ-UBND."
-  [[105.833 21.016]
-   [105.854 21.016]
-   [105.854 21.035]
-   [105.833 21.035]
-   [105.833 21.016]])
 
 (def ^:private vn-motorbike-model-map
   {"distance_influence" 15
@@ -49,17 +40,18 @@
    [{"if" "true" "limit_to" "car_average_speed * 0.85"}
     {"if" "true" "limit_to" "40"}]})
 
-(def ^:private vn-truck-ban-model-map
+(defn- build-truck-ban-model-map
+  [{:keys [ban-zone-id ring] :or {ban-zone-id "ban_zone"}}]
   (-> vn-truck-model-map
-      (update "priority" conj {"if" "in_ban_zone" "multiply_by" "0"})
+      (update "priority" conj {"if" (str "in_" ban-zone-id) "multiply_by" "0"})
       (assoc "areas"
              {"type" "FeatureCollection"
               "features"
-              [{"id" "ban_zone"
+              [{"id" ban-zone-id
                 "type" "Feature"
                 "properties" {}
                 "geometry" {"type" "Polygon"
-                            "coordinates" [hanoi-ban-polygon-ring]}}]})))
+                            "coordinates" [ring]}}]})))
 
 (defn haversine-m
   "Great-circle distance in metres between two WGS84 coordinates."
@@ -85,21 +77,19 @@
     p))
 
 (defn select-profile
-  "Selects the GraphHopper profile name for `vehicle`, `truck-class` (:light or :heavy),
-  and `departure-hour-min` using Hanoi Decision 01/2026/QĐ-UBND windows from `policy`."
-  ([req]
-   (select-profile vf/default-policy req))
-  ([policy {:keys [vehicle truck-class departure-hour-min]}]
-   (case vehicle
-     :vehicle/motorbike "vn_motorbike"
-     :vehicle/truck
-     (let [tc (or truck-class :light)]
-       (if (and (some? departure-hour-min)
-                (vf/truck-banned? policy tc departure-hour-min))
-         "vn_truck_ban"
-         "vn_truck"))
-     (throw (ex-info (str "Unsupported vehicle for routing: " vehicle)
-                     {:vehicle vehicle})))))
+  "Selects the GraphHopper profile name for `vehicle`, `city`, `truck-class` (:light or
+  :heavy), and `departure-hour-min` using a dated vehicle-fit `board`."
+  [board {:keys [vehicle city truck-class departure-hour-min]}]
+  (case vehicle
+    :vehicle/motorbike "vn_motorbike"
+    :vehicle/truck
+    (let [tc (or truck-class :light)]
+      (if (and (some? departure-hour-min)
+               (vf/truck-banned? board city tc departure-hour-min))
+        "vn_truck_ban"
+        "vn_truck"))
+    (throw (ex-info (str "Unsupported vehicle for routing: " vehicle)
+                    {:vehicle vehicle}))))
 
 (defn open-router!
   "Loads or imports an OSM `.pbf` extract into an in-process GraphHopper instance with
@@ -107,13 +97,17 @@
   Options:
   - :osm-pbf          path to .osm.pbf extract
   - :graph-cache-dir  directory for GraphHopper graph cache (must be gitignored)
+  - :ban-area         GeoJSON feature map {:ban-zone-id :ring ...} from data/ext/truck-ban-areas.geojson
   - :snap-threshold-m max allowed endpoint snap distance in metres (default 50.0)"
-  [{:keys [osm-pbf graph-cache-dir snap-threshold-m]
+  [{:keys [osm-pbf graph-cache-dir ban-area snap-threshold-m]
     :or {snap-threshold-m 50.0}}]
+  (when-not (and (map? ban-area) (seq (:ring ban-area)))
+    (throw (ex-info "open-router! requires :ban-area {:ban-zone-id :ring} loaded from data/ext/truck-ban-areas.geojson"
+                    {:ban-area ban-area})))
   (let [^ObjectMapper om (Jackson/newObjectMapper)
         profiles [(build-profile om "vn_motorbike" vn-motorbike-model-map)
                   (build-profile om "vn_truck" vn-truck-model-map)
-                  (build-profile om "vn_truck_ban" vn-truck-ban-model-map)]
+                  (build-profile om "vn_truck_ban" (build-truck-ban-model-map ban-area))]
         ^GraphHopperConfig cfg (GraphHopperConfig.)
         ^GraphHopper gh (GraphHopper.)]
     (.putObject cfg "datareader.file" (str osm-pbf))
@@ -148,12 +142,12 @@
       [])))
 
 (defn route
-  "Routes `req` ({:from {:lat :lon} :to {:lat :lon} :vehicle ... :departure-hour-min ...})
+  "Routes `req` ({:from {:lat :lon} :to {:lat :lon} :profile ... or :board+:city+:vehicle})
   through the in-process GraphHopper instance.
   Applies the silent-snap guard: if either snapped endpoint exceeds `:snap-threshold-m`
   (overridable per request), returns {:status :snap-rejected ...} instead of a route."
   [{:keys [^GraphHopper hopper ^double snap-threshold-m]} req]
-  (let [profile (or (:profile req) (select-profile req))
+  (let [profile (or (:profile req) (select-profile (:board req) req))
         from-lat (double (get-in req [:from :lat]))
         from-lon (double (get-in req [:from :lon]))
         to-lat (double (get-in req [:to :lat]))

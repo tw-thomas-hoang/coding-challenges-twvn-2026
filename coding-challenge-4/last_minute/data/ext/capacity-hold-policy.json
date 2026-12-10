@@ -1,0 +1,6 @@
+{
+  "hold_duration_s": 900,
+  "overbook_percent": 0,
+  "backfill_expired": false,
+  "max_active_holds_per_account": 10
+}

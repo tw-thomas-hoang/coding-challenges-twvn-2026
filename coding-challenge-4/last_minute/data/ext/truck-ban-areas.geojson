@@ -1,0 +1,77 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "hanoi_ban_zone_2026",
+      "type": "Feature",
+      "properties": {
+        "city": "Hà Nội",
+        "city_slug": "hanoi",
+        "ban_zone_id": "ban_zone",
+        "decision_number": "01/2026/QĐ-UBND",
+        "effective_from": "2026-01-15",
+        "source_url": "https://datafiles.hanoi.gov.vn/gov-hni/6249/VanBanCongBao/2026/4/7/QDPQ-01-2026_signed.pdf"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [105.833, 21.016],
+            [105.854, 21.016],
+            [105.854, 21.035],
+            [105.833, 21.035],
+            [105.833, 21.016]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "hcmc_ban_zone_2018",
+      "type": "Feature",
+      "properties": {
+        "city": "Hồ Chí Minh",
+        "city_slug": "hcmc",
+        "ban_zone_id": "ban_zone",
+        "decision_number": "23/2018/QĐ-UBND",
+        "effective_from": "2018-08-01",
+        "source_url": "https://congbao.hochiminhcity.gov.vn/cong-bao/van-ban/quyet-dinh/so/23-2018-qd-ubnd/ngay/19-07-2018/43178"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [106.682, 10.766],
+            [106.706, 10.766],
+            [106.706, 10.790],
+            [106.682, 10.790],
+            [106.682, 10.766]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "hcmc_ban_zone_2019",
+      "type": "Feature",
+      "properties": {
+        "city": "Hồ Chí Minh",
+        "city_slug": "hcmc",
+        "ban_zone_id": "ban_zone",
+        "decision_number": "23/2019/QĐ-UBND",
+        "effective_from": "2019-09-26",
+        "source_url": "https://congbao.hochiminhcity.gov.vn/cong-bao/van-ban/quyet-dinh/so/23-2019-qd-ubnd/ngay/16-09-2019/43687"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [106.682, 10.766],
+            [106.706, 10.766],
+            [106.706, 10.790],
+            [106.682, 10.790],
+            [106.682, 10.766]
+          ]
+        ]
+      }
+    }
+  ]
+}
