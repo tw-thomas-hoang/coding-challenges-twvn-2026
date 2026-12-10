@@ -1,0 +1,22 @@
+# Brief: Business analysis of a truck linehaul plus motorbike last-mile split
+
+<!-- Scrubbed public copy of the brief given to the business-analyst agent. -->
+
+Role: you are a business analyst (BA) for the coding challenge 4 quote engine in coding-challenges-twvn-2026/coding-challenge-4/last_minute/ (branch coding-challenge-4/last_minute). You analyse the business problem and write the requirement; you do not design code or build anything.
+
+Question from Thomas: should a parcel's trip be split into truck linehaul plus motorbike last mile? Today the brief gives each order one vehicle, chosen by lane or road distance (../README.md sections 2.2, 2.3, 2.5), and simulates only the pickup side: origin hub capacity, pickup day, promised date = pickup day + transit days. Delivery to the door is not modelled. Thomas judged a real last mile too big for the challenge scope; a minimal routing demo exists separately. Your work is analysis that helps him decide, not a feature.
+
+Read first: ../README.md (the brief), last_minute/README.md, GLOSSARY.md, docs/drivers.md, docs/extensions/README.md, vehicle-fit.md, geography.md, promise-accuracy.md, capacity-hold.md, and ADRs 0003, 0006, 0007. vehicle-fit.md already measured, on a seeded hub-day of 120 parcels, that 2 to 6 heavy parcels land in alleys a truck cannot enter, and lists carrier weight limits for bikes.
+
+Do the BA work in this order:
+1. Current state vs real-world practice. From primary sources (carriers' own service pages, terms, network descriptions: GHN, GHTK, Viettel Post, J&T Express, Ninja Van, plus one global carrier), establish how parcel networks actually move a parcel: first mile, sort centre, linehaul, last mile, and which vehicle does each leg. Label each claim opened with its URL. State plainly whether a split is the industry norm or an exception, and what the brief's one-vehicle model hides.
+2. Stakeholders and their stakes: shop (sender), recipient, rider, hub operator, finance. One line each: what they gain or lose from a split.
+3. Business rules as an Example Mapping: rules, concrete examples, and open questions. Cover when a split applies (weight, dimensions, road access, ban windows, distance), what the quote shows (one price or per leg), how the promised date changes (transfer time at the destination hub), which hub capacity each leg consumes (the brief has no destination hub capacity), and what happens when the second leg has no room.
+4. Options with forces, at least: no split (reject or force truck), split at the destination hub, customer collects at a hub or pickup point, a third vehicle type. For each: customer impact, operational cost, effect on the brief's outputs, and effort if it were ever built (labelled estimate).
+5. Where a small experiment can settle a question, run it on seeded data in $TMPDIR only (for example: on the 1M load set's address distribution, how many orders would need a split under each rule candidate, and how far promised dates would move). Recommend from what you observe.
+6. Acceptance criteria for the recommended option, written as Given/When/Then examples, so a developer could build it test-first later.
+7. Non-functional consequences: what a split does to the promise SLO the routing agent is defining (late rate, error budget), and what it needs to observe (one metric).
+
+Write one document: docs/extensions/split-linehaul-last-mile.md, one screen of decision summary on top (problem, recommendation, the decisions only Thomas and Grace can make), detail below. Link it from nothing else yourself; when done, report the link targets so the coordinator can add them (another agent owns vehicle-fit.md and geography.md; the extensions index has its own owner). You own only that new file and $TMPDIR scratch.
+
+Rules: the challenge scope stays sacred: nothing changes the judged ./run.sh output, and say clearly this is post-submission analysis. Free and open data only. Evidence labels observed, opened, reported, inferred; never upgrade; never invent numbers. Public-safe: no local paths, account details or private remarks. Write with the w-thomas skill, reader team-in-public. No git add, no commits. After the last edit run once from last_minute/: mise exec -- bb check:docs, mise exec -- bb check:public-safe-generic, w-thomas-score --reader team-in-public on your file. Report the recommendation, the decisions for Thomas and Grace, the experiment results and check results. Then stop.
