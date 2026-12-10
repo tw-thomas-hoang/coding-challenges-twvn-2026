@@ -1,0 +1,153 @@
+;; Standalone EDN/DSL specs and 30 blind cold-read inputs (no interpreter code).
+;; Hand this file to an outside judge (Grace or a different vendor's model)
+;; and grade predictions against blind-read/answer-key.edn.
+{:section-a-capacity-hold
+ {:semantics "First matching transition for [:from :on] whose :when is truthy wins."
+  :initial-hub {:cap-g 5000 :confirmed-g 0 :active-held-g 0 :holds {}}
+  :spec
+  {:initial :requested
+   :transitions
+   [{:id :request->held
+     :from :requested :on :request :to :held
+     :when [:and [:> :cmd/weight-g 0]
+                 [:> :cmd/ttl-ms 0]
+                 [:<= [:+ :hub/confirmed-g :hub/active-held-g :cmd/weight-g] :hub/cap-g]]
+     :effects [[:add :hub/active-held-g :cmd/weight-g]
+               [:put-hold {:state :held
+                           :weight-g :cmd/weight-g
+                           :created-at :cmd/now
+                           :expires-at [:+ :cmd/now :cmd/ttl-ms]
+                           :extensions 0}]
+               [:index-add [:+ :cmd/now :cmd/ttl-ms] :cmd/hold-id]
+               [:reply {:status :ok :state :held :hold-id :cmd/hold-id :expires-at [:+ :cmd/now :cmd/ttl-ms]}]]}
+    {:id :request->rejected-cap
+     :from :requested :on :request :to :rejected-cap
+     :when true
+     :effects [[:reply {:status :rejected :state :rejected-cap :hold-id :cmd/hold-id :reason :over-capacity}]]}
+    {:id :held->booked
+     :from :held :on :book :to :booked
+     :when [:< :cmd/now :hold/expires-at]
+     :effects [[:sub :hub/active-held-g :hold/weight-g]
+               [:add :hub/confirmed-g :hold/weight-g]
+               [:update-hold {:state :booked}]
+               [:index-del :hold/expires-at :cmd/hold-id]
+               [:reply {:status :ok :state :booked :hold-id :cmd/hold-id}]]}
+    {:id :held->expired-on-book
+     :from :held :on :book :to :expired
+     :when true
+     :effects [[:sub :hub/active-held-g :hold/weight-g]
+               [:update-hold {:state :expired}]
+               [:index-del :hold/expires-at :cmd/hold-id]
+               [:reply {:status :rejected :state :expired :hold-id :cmd/hold-id :reason :hold-expired}]]}
+    {:id :held->released
+     :from :held :on :release :to :released
+     :when [:< :cmd/now :hold/expires-at]
+     :effects [[:sub :hub/active-held-g :hold/weight-g]
+               [:update-hold {:state :released}]
+               [:index-del :hold/expires-at :cmd/hold-id]
+               [:reply {:status :ok :state :released :hold-id :cmd/hold-id}]]}
+    {:id :held->expired-on-rel
+     :from :held :on :release :to :expired
+     :when true
+     :effects [[:sub :hub/active-held-g :hold/weight-g]
+               [:update-hold {:state :expired}]
+               [:index-del :hold/expires-at :cmd/hold-id]
+               [:reply {:status :rejected :state :expired :hold-id :cmd/hold-id :reason :hold-expired}]]}
+    {:id :held->expired
+     :from :held :on :expire :to :expired
+     :when [:>= :cmd/now :hold/expires-at]
+     :effects [[:sub :hub/active-held-g :hold/weight-g]
+               [:update-hold {:state :expired}]
+               [:index-del :hold/expires-at :cmd/hold-id]
+               [:reply {:status :ok :state :expired :hold-id :cmd/hold-id}]]}
+    {:id :held->expire-noop
+     :from :held :on :expire :to :held
+     :when true
+     :effects [[:reply {:status :rejected :state :held :hold-id :cmd/hold-id :reason :not-expired}]]}
+    {:id :expired->booked-rej
+     :from :expired :on :book :to :expired
+     :when true
+     :effects [[:reply {:status :rejected :state :expired :hold-id :cmd/hold-id :reason :hold-expired}]]}
+    {:id :expired->released-rej
+     :from :expired :on :release :to :expired
+     :when true
+     :effects [[:reply {:status :rejected :state :expired :hold-id :cmd/hold-id :reason :hold-expired}]]}
+    {:id :booked->released-rej
+     :from :booked :on :release :to :booked
+     :when true
+     :effects [[:reply {:status :rejected :state :booked :hold-id :cmd/hold-id :reason :already-booked}]]}
+    {:id :booked->booked-rej
+     :from :booked :on :book :to :booked
+     :when true
+     :effects [[:reply {:status :rejected :state :booked :hold-id :cmd/hold-id :reason :already-booked}]]}
+    {:id :released->booked-rej
+     :from :released :on :book :to :released
+     :when true
+     :effects [[:reply {:status :rejected :state :released :hold-id :cmd/hold-id :reason :already-released}]]}
+    {:id :released->rel-rej
+     :from :released :on :release :to :released
+     :when true
+     :effects [[:reply {:status :rejected :state :released :hold-id :cmd/hold-id :reason :already-released}]]}]}
+  :inputs
+  [{:id :A1  :cmd {:op :request :hold-id "h1" :weight-g 3000 :now 1000 :ttl-ms 60000}}
+   {:id :A2  :cmd {:op :request :hold-id "h2" :weight-g 2001 :now 2000 :ttl-ms 60000}}
+   {:id :A3  :cmd {:op :request :hold-id "h3" :weight-g 2000 :now 2000 :ttl-ms 60000}}
+   {:id :A4  :cmd {:op :book    :hold-id "h1" :now 60999}}
+   {:id :A5  :cmd {:op :release :hold-id "h1" :now 61000}}
+   {:id :A6  :cmd {:op :book    :hold-id "h3" :now 62000}}
+   {:id :A7  :cmd {:op :book    :hold-id "h3" :now 62500}}
+   {:id :A8  :cmds [{:op :request :hold-id "h4" :weight-g 1500 :now 63000 :ttl-ms 10000}
+                    {:op :release :hold-id "h4" :now 65000}]}
+   {:id :A9  :cmd {:op :book    :hold-id "h4" :now 66000}}
+   {:id :A10 :cmd {:op :request :hold-id "h5" :weight-g 0 :now 70000 :ttl-ms 10000}}]}
+
+ :section-b-time-and-calendar
+ {:price-lock-table
+  [{:id :pl-no-lock             :has-lock? false :within-window? :any  :fuel-changed? :any  :expired-policy :any      :decision :re-quote :reason :no-lock}
+   {:id :pl-active-unchanged    :has-lock? true  :within-window? true  :fuel-changed? false :expired-policy :any      :decision :honour   :reason :lock-active}
+   {:id :pl-active-fuel-changed :has-lock? true  :within-window? true  :fuel-changed? true  :expired-policy :any      :decision :honour   :reason :lock-protected}
+   {:id :pl-expired-unchanged   :has-lock? true  :within-window? false :fuel-changed? false :expired-policy :any      :decision :honour   :reason :price-unchanged}
+   {:id :pl-expired-requote     :has-lock? true  :within-window? false :fuel-changed? true  :expired-policy :re-quote :decision :re-quote :reason :expired-fuel-changed}
+   {:id :pl-expired-reject      :has-lock? true  :within-window? false :fuel-changed? true  :expired-policy :reject   :decision :reject   :reason :lock-expired}]
+  :pickup-cutoff-table
+  [{:id :co-hcm-motorbike :hub "Hồ Chí Minh" :vehicle :motorbike :cutoff "17:00"}
+   {:id :co-hcm-truck     :hub "Hồ Chí Minh" :vehicle :truck     :cutoff "15:00"}
+   {:id :co-hn-motorbike  :hub "Hà Nội"      :vehicle :motorbike :cutoff "16:30"}
+   {:id :co-default-truck :hub :any          :vehicle :truck     :cutoff "15:30"}
+   {:id :co-default-moto  :hub :any          :vehicle :motorbike :cutoff "17:00"}]
+  :capacity-calendar-table
+  [{:id :cal-tet-closed :hub :any      :day "2026-02-17" :kind :holiday-closed  :scale 0.0 :reason :tet-holiday}
+   {:id :cal-typhoon-dn :hub "Đà Nẵng" :day "2025-11-11" :kind :typhoon-partial :scale 0.5 :reason :typhoon-partial}
+   {:id :cal-hn-closed  :hub "Hà Nội"  :day "2025-11-12" :kind :hub-closed      :scale 0.0 :reason :hub-closed}]
+  :inputs
+  [{:id :B1  :policy :price-lock        :in {:request-time "2025-11-11T10:00:00" :expires-at nil :fuel-changed? false :expired-policy :re-quote}}
+   {:id :B2  :policy :price-lock        :in {:request-time "2025-11-11T12:00:00" :expires-at "2025-11-11T12:00:00" :fuel-changed? true :expired-policy :reject}}
+   {:id :B3  :policy :price-lock        :in {:request-time "2025-11-11T12:00:01" :expires-at "2025-11-11T12:00:00" :fuel-changed? false :expired-policy :reject}}
+   {:id :B4  :policy :price-lock        :in {:request-time "2025-11-11T12:00:01" :expires-at "2025-11-11T12:00:00" :fuel-changed? true :expired-policy :reject}}
+   {:id :B5  :policy :pickup-cutoff     :in {:hub "Hồ Chí Minh" :vehicle :motorbike :request-time "17:00"}}
+   {:id :B6  :policy :pickup-cutoff     :in {:hub "Hồ Chí Minh" :vehicle :truck :request-time "15:01"}}
+   {:id :B7  :policy :pickup-cutoff     :in {:hub "Nam" :vehicle :truck :request-time "15:31"}}
+   {:id :B8  :policy :capacity-calendar :in {:hub "Đà Nẵng" :day "2025-11-11" :base-cap-g 8000000 :slip-days 0 :max-slip-days 10}}
+   {:id :B9  :policy :capacity-calendar :in {:hub "Hồ Chí Minh" :day "2026-02-17" :base-cap-g 87000000 :slip-days 10 :max-slip-days 10}}
+   {:id :B10 :policy :capacity-calendar :in {:hub "Hồ Chí Minh" :day "2025-11-11" :base-cap-g 87000000 :slip-days 0 :max-slip-days 10}}]}
+
+ :section-c-late-board
+ {:semantics "Top-to-bottom first match. :delta supports :any, :zero, :pos, :neg, or [:abs-le N] (0 < |delta-vnd| <= N)."
+  :table
+  [{:id :outside-window     :in-window? false :policy :any      :delta :any           :action :no-change}
+   {:id :honour-policy      :in-window? true  :policy :honour   :delta :any           :action :honour-as-quoted}
+   {:id :re-quote-rounding  :in-window? true  :policy :re-quote :delta :zero          :action :absorb-rounding}
+   {:id :small-delta-waiver :in-window? true  :policy :re-quote :delta [:abs-le 2000] :action :waive-small-delta}
+   {:id :re-quote-debit     :in-window? true  :policy :re-quote :delta :pos           :action :debit-note}
+   {:id :re-quote-credit    :in-window? true  :policy :re-quote :delta :neg           :action :credit-note}]
+  :inputs
+  [{:id :C1  :in {:in-window? false :policy :re-quote :delta-vnd 0}}
+   {:id :C2  :in {:in-window? false :policy :honour   :delta-vnd 5000}}
+   {:id :C3  :in {:in-window? true  :policy :honour   :delta-vnd 1000}}
+   {:id :C4  :in {:in-window? true  :policy :honour   :delta-vnd -4000}}
+   {:id :C5  :in {:in-window? true  :policy :re-quote :delta-vnd 0}}
+   {:id :C6  :in {:in-window? true  :policy :re-quote :delta-vnd 1000}}
+   {:id :C7  :in {:in-window? true  :policy :re-quote :delta-vnd -2000}}
+   {:id :C8  :in {:in-window? true  :policy :re-quote :delta-vnd 2000}}
+   {:id :C9  :in {:in-window? true  :policy :re-quote :delta-vnd 3000}}
+   {:id :C10 :in {:in-window? true  :policy :re-quote :delta-vnd -3000}}]}}

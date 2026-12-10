@@ -1,0 +1,36 @@
+;; Held-out answer key for blind-read/inputs.edn.
+{:section-a-capacity-hold
+ {:A1  {:reply {:status :ok :state :held :hold-id "h1" :expires-at 61000} :hub {:confirmed-g 0 :active-held-g 3000}}
+  :A2  {:reply {:status :rejected :state :rejected-cap :hold-id "h2" :reason :over-capacity} :hub {:confirmed-g 0 :active-held-g 3000}}
+  :A3  {:reply {:status :ok :state :held :hold-id "h3" :expires-at 62000} :hub {:confirmed-g 0 :active-held-g 5000}}
+  :A4  {:reply {:status :ok :state :booked :hold-id "h1"} :hub {:confirmed-g 3000 :active-held-g 2000}}
+  :A5  {:reply {:status :rejected :state :booked :hold-id "h1" :reason :already-booked} :hub {:confirmed-g 3000 :active-held-g 2000}}
+  :A6  {:reply {:status :rejected :state :expired :hold-id "h3" :reason :hold-expired} :hub {:confirmed-g 3000 :active-held-g 0}}
+  :A7  {:reply {:status :rejected :state :expired :hold-id "h3" :reason :hold-expired} :hub {:confirmed-g 3000 :active-held-g 0}}
+  :A8  {:reply {:status :ok :state :released :hold-id "h4"} :hub {:confirmed-g 3000 :active-held-g 0}}
+  :A9  {:reply {:status :rejected :state :released :hold-id "h4" :reason :already-released} :hub {:confirmed-g 3000 :active-held-g 0}}
+  :A10 {:reply {:status :rejected :state :rejected-cap :hold-id "h5" :reason :over-capacity} :hub {:confirmed-g 3000 :active-held-g 0}}}
+
+ :section-b-time-and-calendar
+ {:B1  {:decision :re-quote :reason :no-lock}
+  :B2  {:decision :honour :reason :lock-protected}
+  :B3  {:decision :honour :reason :price-unchanged}
+  :B4  {:decision :reject :reason :lock-expired}
+  :B5  {:decision :same-day :cutoff "17:00"}
+  :B6  {:decision :next-day :cutoff "15:00"}
+  :B7  {:decision :next-day :cutoff "15:30"}
+  :B8  {:action :scaled-cap :cap-g 4000000 :reason :typhoon-partial}
+  :B9  {:action :closed-reject :cap-g 0 :reason :max-slip-exceeded}
+  :B10 {:action :normal :cap-g 87000000 :reason :normal}}
+
+ :section-c-late-board
+ {:C1  {:action :no-change :rule-id :outside-window}
+  :C2  {:action :no-change :rule-id :outside-window}
+  :C3  {:action :honour-as-quoted :rule-id :honour-policy}
+  :C4  {:action :honour-as-quoted :rule-id :honour-policy}
+  :C5  {:action :absorb-rounding :rule-id :re-quote-rounding}
+  :C6  {:action :waive-small-delta :rule-id :small-delta-waiver}
+  :C7  {:action :waive-small-delta :rule-id :small-delta-waiver}
+  :C8  {:action :waive-small-delta :rule-id :small-delta-waiver}
+  :C9  {:action :debit-note :rule-id :re-quote-debit}
+  :C10 {:action :credit-note :rule-id :re-quote-credit}}}
