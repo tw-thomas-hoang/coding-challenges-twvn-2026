@@ -9,6 +9,7 @@
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
             [jsonista.core :as json]
+            [last-minute.coding-challenge-4.core.normalize :as norm]
             [last-minute.coding-challenge-4.ext.capacity-hold :as hold]
             [last-minute.coding-challenge-4.ext.http-ring :as http]
             [last-minute.coding-challenge-4.shell.data :as data])
@@ -352,3 +353,119 @@
       (finally
         (.shutdown pool)
         (http/stop-server! srv)))))
+
+(def ^:private fixed-clock (constantly 1751241600))
+
+(defn- base-url [srv] (str "http://127.0.0.1:" (:port srv)))
+
+(defn- hold-body [id hub weight-g]
+  {:hold_id id :account_id (str "acct-" id) :vehicle "motorbike" :hub hub
+   :day "2025-11-11" :weight_g weight-g})
+
+(defn- full-assignment
+  "Builds the shared table for replicas r1 and r2, assigning every registry hub to
+  `replica-of`'s answer."
+  [replica-of]
+  {:replicas ["r1" "r2"]
+   :hubs (mapv (fn [[v hub]] {:vehicle v :hub hub :replica (replica-of v hub)})
+               (http/registry-hub-keys rules))})
+
+(deftest health-is-always-served-and-metrics-are-opt-in
+  (let [srv (http/start-server! rules {:port 0 :clock-fn fixed-clock})
+        c (client)]
+    (try
+      (let [h (send-req c (base-url srv) "GET" "/health" nil)]
+        (is (= 200 (:status h)))
+        (is (= {:status "ok"} (:body h))))
+      (is (= 404 (:status (send-req c (base-url srv) "GET" "/metrics" nil)))
+          "metrics stay off unless :metrics? is true")
+      (finally
+        (http/stop-server! srv)))))
+
+(deftest metrics-report-route-latency-and-hub-swap-contention
+  (let [srv (http/start-server! rules {:port 0 :clock-fn fixed-clock :metrics? true})
+        base (base-url srv)
+        c (client)
+        hub-key (keyword (str "motorbike:" (norm/normalize-name "Hồ Chí Minh")))
+        pool (Executors/newVirtualThreadPerTaskExecutor)]
+    (try
+      (let [n 32
+            latch (CountDownLatch. 1)
+            futs (mapv (fn [i]
+                         (.submit pool ^Callable
+                                  (fn []
+                                    (.await latch)
+                                    (post-json c base "/holds" (hold-body (str "m-" i) "Hồ Chí Minh" 1000)))))
+                       (range n))
+            _ (.countDown latch)
+            results (mapv #(.get ^Future %) futs)
+            _ (send-req c base "GET" (hub-state-url "Hồ Chí Minh" "2025-11-11") nil)
+            m (:body (send-req c base "GET" "/metrics" nil))
+            holds (get-in m [:routes (keyword "POST /holds")])
+            hub (get-in m [:hubs hub-key])]
+        (is (= n (count (filter #(= 201 (:status %)) results))))
+        (is (= n (:count holds)))
+        (is (= 1 (get-in m [:routes (keyword "GET /hub-state") :count])))
+        (is (<= 0 (:p50_ms holds) (:p99_ms holds) (:p999_ms holds) (:max_ms holds)))
+        (is (= n (:commands hub)))
+        (is (<= n (:attempts hub)) "every command makes at least one swap attempt")
+        (is (= (- (:attempts hub) (:commands hub)) (:retries hub)))
+        (is (nil? (get-in m [:routes (keyword "GET /metrics")])) "metrics reads are not recorded")
+        (testing "DELETE returns the drained snapshot, then counting restarts from zero"
+          (let [drained (:body (send-req c base "DELETE" "/metrics" nil))
+                after (:body (send-req c base "GET" "/metrics" nil))]
+            (is (= n (get-in drained [:routes (keyword "POST /holds") :count])))
+            (is (= 0 (get-in after [:routes (keyword "POST /holds") :count])))
+            (is (= 0 (get-in after [:hubs hub-key :commands]))))))
+      (finally
+        (.shutdown pool)
+        (http/stop-server! srv)))))
+
+(deftest assignment-table-must-cover-every-hub-exactly-once
+  (let [hcm (norm/normalize-name "Hồ Chí Minh")
+        table (full-assignment (fn [_ hub] (if (= hub hcm) "r1" "r2")))
+        rows (:hubs table)
+        problem (fn [t k] (k (ex-data (try (http/assignment-owned-hubs rules t "r1")
+                                           (catch clojure.lang.ExceptionInfo e e)))))]
+    (is (= #{[:vehicle/motorbike hcm]} (http/assignment-owned-hubs rules table "r1")))
+    (is (= (dec (count rows)) (count (http/assignment-owned-hubs rules table "r2"))))
+    (is (= #{} (http/assignment-owned-hubs rules (assoc table :replicas ["r1" "r2" "r3"]) "r3"))
+        "a declared replica may own no hub and then serves only quote previews")
+    (testing "a duplicated hub is an overlap, even when both rows name one replica"
+      (is (seq (problem (update table :hubs conj (first rows)) :overlaps))))
+    (testing "a missing hub is a gap"
+      (is (seq (problem (update table :hubs (comp vec rest)) :gaps))))
+    (testing "an unknown hub or an undeclared replica in a row is unknown"
+      (is (seq (problem (update table :hubs conj {:vehicle "motorbike" :hub "Atlantis" :replica "r1"}) :unknown)))
+      (is (seq (problem (assoc-in table [:hubs 0 :replica] "r7") :unknown))))
+    (testing "a replica id missing from :replicas fails loudly"
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"not listed"
+                            (http/assignment-owned-hubs rules table "r9"))))))
+
+(deftest only-the-assigned-replica-accepts-the-last-capacity-for-a-hub
+  (let [hcm (norm/normalize-name "Hồ Chí Minh")
+        table (full-assignment (fn [_ hub] (if (= hub hcm) "r1" "r2")))
+        srvs (mapv #(http/start-server! rules {:port 0 :clock-fn fixed-clock :assignment table :replica-id %})
+                   ["r1" "r2"])
+        c (client)]
+    (try
+      (let [[r1 r2] (map #(post-json c (base-url %2) "/holds" (hold-body (str "last-" %1) "Hồ Chí Minh" 80000))
+                         ["r1" "r2"] srvs)
+            state (:body (send-req c (base-url (first srvs)) "GET" (hub-state-url "Hồ Chí Minh" "2025-11-11") nil))
+            other (send-req c (base-url (second srvs)) "GET" (hub-state-url "Hồ Chí Minh" "2025-11-11") nil)]
+        (is (= 201 (:status r1)))
+        (is (= 421 (:status r2)))
+        (is (= "hub_not_owned" (get-in r2 [:body :error])))
+        (is (= 421 (:status other)) "a non-owner does not report hub state it does not hold")
+        (is (= 0 (:remaining_g state))))
+      (finally
+        (run! http/stop-server! srvs)))))
+
+(deftest serve-arguments-keep-positional-defaults-and-parse-flags
+  (is (= {:port 8080 :data-dir "../data" :metrics? false :assignment-path nil :replica-id nil}
+         (http/parse-serve-args [])))
+  (is (= {:port 9001 :data-dir "d" :metrics? true :assignment-path "a.json" :replica-id "r1"}
+         (http/parse-serve-args ["9001" "d" "--metrics" "--assignment" "a.json" "--replica-id" "r1"])))
+  (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--bogus"])))
+  (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--assignment" "a.json"]))
+      "an assignment without a replica id cannot select an owned set"))
