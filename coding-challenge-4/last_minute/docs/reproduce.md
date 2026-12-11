@@ -34,7 +34,7 @@ mise exec -- python3 --version
 mise exec -- bb test:checks
 ```
 
-Expect Java `25.0.2`, Babashka `1.13.230`, Clojure CLI `1.12.7.1681`, Python `3.14.7`, and `Summary: 10 passed, 0 failed.` (exit `0`). That verification takes about `2` to `5` seconds.
+Expect Java `25.0.2`, Babashka `1.13.230`, Clojure CLI `1.12.7.1681`, Python `3.14.7`, and `Summary: 12 passed, 0 failed.` (exit `0`). That verification takes about `2` to `5` seconds.
 
 ## Step 3: Reach the judged checksum (`320e51cf...`)
 
@@ -52,7 +52,7 @@ mise exec -- bb bench:load --with-oracle
 | `mise exec -- bb test:worked-examples` | `../data/` and `../examples/worked-examples.json` | `Worked examples summary: 19/19 blocks passed (22 orders).` | `5` to `15` seconds |
 | `mise exec -- bb bench:load --with-oracle` | `../load/orders-1m.jsonl.gz`, `../load/data/`, and `dev/spikes/independent-oracle-agrees/oracle-work/oracle.py` | `1000000` lines, engine under `60.00 s`, engine and oracle SHA-256 both equal `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`, then `[load-bench] PASS` | `30` to `60` seconds total (engine ~`10 s`, Python oracle `15` to `25 s`) |
 
-Still, compare the printed SHA-256 explicitly against `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`. The current `load_bench.clj` script does not pin that digest internally when `--with-oracle` is omitted.
+On the default `../load` fixture, `load_bench.clj` asserts SHA-256 `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4` directly (pass `--expected-sha <sha>` for a custom pin, or a custom load directory / `--no-expected-sha` for replacement judge data), and `--with-oracle` fails loudly on any engine/oracle SHA-256 or line-count mismatch.
 
 ## Step 4: Verify each current extension
 
@@ -264,7 +264,7 @@ The [journal archive](../dev/journals/README.md) explains source provenance and 
 | [ADR review](ai-briefs/adr-review.md) | [Findings](../dev/journals/adr-review/findings.toon) and [summary](../dev/journals/adr-review/summary.md) | Editorial review, not a benchmark | Inspect all 150 rows and the four original blockers. A new review need not produce the same wording or severity. |
 | [ADR rework](ai-briefs/adr-rework.md) | [Resolutions and amendments](../dev/journals/adr-review/rework.toon) | [Pipe-flush experiment](experiments/flush-policy-interactive-pipe.md); original spike missing | Reconcile each disposition with its cited ADR. Current pipe behavior is tested by `mise exec -- bb test:engine last-minute.coding-challenge-4.cli-and-flush-test`. Historical three-way timing is not fully replayable. |
 | [Cold reader](ai-briefs/cold-reader.md) | [Mental map](../dev/journals/cold-reader/mental-map.md), [confusions](../dev/journals/cold-reader/confusions.toon), and [comment review](../dev/journals/cold-reader/comments-review.toon) | Editorial artifacts; [baseline oracle experiment](experiments/independent-oracle-agrees.md) supplies the performance context | Follow the map against source, then run Steps 2 through 4 above. The map covers successive historical snapshots, not only the current tree. |
-| [Controls](ai-briefs/controls-and-checks.md) | No separate journal retained; [engine journal S0](../dev/journals/cc4-build-journal.md) records later guard verification | [Check implementations](../scripts/last_minute/coding_challenge_4/checks/) | `mise exec -- bb test:checks`; expected `Summary: 10 passed, 0 failed.` Full publication safety requires a maintainer's external denylist. |
+| [Controls](ai-briefs/controls-and-checks.md) | No separate journal retained; [engine journal S0](../dev/journals/cc4-build-journal.md) records later guard verification | [Check implementations](../scripts/last_minute/coding_challenge_4/checks/) | `mise exec -- bb test:checks`; expected `Summary: 12 passed, 0 failed.` (originally 10 before the `load_bench.clj` gate regression tests). Full publication safety requires a maintainer's external denylist. |
 | [Fixture planning](ai-briefs/fixture-planning.md) | [Plan](../dev/journals/fixture-planning/plan.md) and [coverage](../dev/journals/fixture-planning/coverage.tsv) | Planning artifact, followed by the [engine journal](../dev/journals/cc4-build-journal.md) | Read one row per acceptance criterion, then its named test. Planned commands and names are historical and can differ from the finished implementation. |
 | [Planner context](ai-briefs/planner-session-context.md) | [Updated plan](../dev/journals/fixture-planning/plan.md) and [coverage](../dev/journals/fixture-planning/coverage.tsv) | The same planning artifact, not a second experiment | Check baseline-before-extensions ordering against the [engine journal](../dev/journals/cc4-build-journal.md). |
 | [Test-first engine](ai-briefs/test-first-engine-build.md) | [Engine journal S0 to S8 and capacity hold](../dev/journals/cc4-build-journal.md) | [Independent oracle record](experiments/independent-oracle-agrees.md) and [oracle source](../dev/spikes/independent-oracle-agrees/oracle-work/oracle.py) are upstream validation inputs, not outputs of the build brief | Use Step 3 above. The load run expects `1000000` lines and SHA-256 `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`. |

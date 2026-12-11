@@ -7,6 +7,10 @@
   (:import [java.io FileInputStream]
            [java.security MessageDigest]))
 
+(def canonical-output-sha256
+  "Pinned SHA-256 for the canonical ../load 1,000,000-order fixture."
+  "320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4")
+
 (defn- sha256-file [path]
   (let [md (MessageDigest/getInstance "SHA-256")
         buf (byte-array 65536)]
@@ -18,13 +22,51 @@
             (recur)))))
     (apply str (map #(format "%02x" (bit-and % 0xff)) (.digest md)))))
 
+(defn- count-lines [path]
+  (let [wc-res (process/shell {:out :string} "wc" "-l" (str path))]
+    (parse-long (first (str/split (str/trim (:out wc-res)) #"\s+")))))
+
+(defn- parse-args [args]
+  (loop [xs (vec args)
+         opts {:with-oracle? false
+               :load-dir nil
+               :expected-sha nil
+               :no-expected-sha? false}]
+    (if (empty? xs)
+      (let [load-dir (or (:load-dir opts) "../load")
+            expected-sha (cond
+                           (:no-expected-sha? opts) nil
+                           (some? (:expected-sha opts)) (:expected-sha opts)
+                           (= "../load" load-dir) canonical-output-sha256
+                           :else nil)]
+        (assoc opts :load-dir load-dir :expected-sha expected-sha))
+      (let [a (first xs)
+            more (subvec xs 1)]
+        (cond
+          (= "--with-oracle" a) (recur more (assoc opts :with-oracle? true))
+          (= "--no-expected-sha" a) (recur more (assoc opts :no-expected-sha? true))
+          (= "--expected-sha" a)
+          (if (empty? more)
+            (do (binding [*out* *err*] (println "ERROR: --expected-sha requires a digest argument"))
+                (System/exit 2))
+            (recur (subvec more 1) (assoc opts :expected-sha (first more))))
+          (str/starts-with? a "-")
+          (do (binding [*out* *err*] (println "ERROR: unknown flag:" a))
+              (System/exit 2))
+          (nil? (:load-dir opts)) (recur more (assoc opts :load-dir a))
+          :else
+          (do (binding [*out* *err*] (println "ERROR: unexpected extra argument:" a))
+              (System/exit 2)))))))
+
 (defn main
   "Runs the 1,000,000-order benchmark using `args` (optional load-dir default ../load,
-  optional --with-oracle). Timing includes gzip decompression and excludes --setup-only.
-  Requires 1,000,000 lines in < 60.0 s; exits non-zero on failure."
+  optional --with-oracle, optional --expected-sha <sha>, optional --no-expected-sha).
+  Timing includes gzip decompression and excludes --setup-only.
+  Requires 1,000,000 lines in < 60.0 s, matching expected SHA-256 on the canonical
+  fixture (or when --expected-sha is passed), and byte-identical SHA-256 + equal line
+  counts when --with-oracle is passed; exits non-zero on failure."
   [args]
-  (let [with-oracle? (some #{"--with-oracle"} args)
-        load-dir (or (first (remove #{"--with-oracle"} args)) "../load")
+  (let [{:keys [with-oracle? load-dir expected-sha]} (parse-args args)
         orders-gz (fs/path load-dir "orders-1m.jsonl.gz")
         data-dir (fs/path load-dir "data")
         oracle-py (fs/path "dev/spikes/independent-oracle-agrees/oracle-work/oracle.py")]
@@ -46,8 +88,7 @@
             (binding [*out* *err*]
               (println "FAIL: ./run.sh exited with code" (:exit res)))
             (System/exit 1))
-          (let [wc-res (process/shell {:out :string} "wc" "-l" (str out-file))
-                line-count (parse-long (first (str/split (str/trim (:out wc-res)) #"\s+")))
+          (let [line-count (count-lines out-file)
                 digest (sha256-file out-file)]
             (println (format "[load-bench] Completed %d lines in %.2fs (budget: 60.00s)" line-count elapsed-s))
             (println (str "[load-bench] SHA-256: " digest))
@@ -59,6 +100,12 @@
               (binding [*out* *err*]
                 (println (format "FAIL: exceeded 60.00s budget (%.2fs)" elapsed-s)))
               (System/exit 1))
+            (when (and (some? expected-sha) (not= expected-sha digest))
+              (binding [*out* *err*]
+                (println "FAIL: output SHA-256 mismatch")
+                (println "  expected:" expected-sha)
+                (println "  actual:  " digest))
+              (System/exit 1))
             (when with-oracle?
               (if-not (fs/regular-file? oracle-py)
                 (do
@@ -69,24 +116,33 @@
                       ocmd (str "gzip -dc '" orders-gz "' | python3 '" oracle-py "' '" data-dir "' > '" oracle-out "'")]
                   (println "[load-bench] Running independent Python oracle on 1,000,000 orders...")
                   (process/shell "bash" "-euo" "pipefail" "-c" ocmd)
-                  (let [oracle-sha (sha256-file oracle-out)]
+                  (let [oracle-lines (count-lines oracle-out)
+                        oracle-sha (sha256-file oracle-out)]
+                    (println (str "[load-bench] Oracle lines:   " oracle-lines))
                     (println (str "[load-bench] Oracle SHA-256: " oracle-sha))
+                    (when (not= line-count oracle-lines)
+                      (binding [*out* *err*]
+                        (println (format "FAIL: line-count mismatch (engine=%d, oracle=%d)" line-count oracle-lines)))
+                      (System/exit 1))
                     (if (= digest oracle-sha)
                       (println "[load-bench] Byte-identical SHA-256 match with independent Python oracle across all 1,000,000 orders!")
-                      (let [diff-res (process/shell {:continue true}
-                                                    "python3" "-c"
-                                                    (str "import json,sys\n"
-                                                         "f1,f2=open(sys.argv[1]),open(sys.argv[2])\n"
-                                                         "diffs=0\n"
-                                                         "for i,(a,b) in enumerate(zip(f1,f2),1):\n"
-                                                         "  if json.loads(a)!=json.loads(b):\n"
-                                                         "    diffs+=1\n"
-                                                         "    if diffs<=5: print('DIFF line',i,a,b)\n"
-                                                         "print('parsed-JSON diffs:',diffs)\n"
-                                                         "sys.exit(0 if diffs==0 else 1)\n")
-                                                    (str out-file) (str oracle-out))]
-                        (when-not (zero? (:exit diff-res))
-                          (System/exit 1))))))))
+                      (do
+                        (binding [*out* *err*]
+                          (println "FAIL: engine/oracle SHA-256 mismatch")
+                          (println "  engine:" digest)
+                          (println "  oracle:" oracle-sha))
+                        (process/shell {:continue true}
+                                       "python3" "-c"
+                                       (str "import itertools,json,sys\n"
+                                            "f1,f2=open(sys.argv[1]),open(sys.argv[2])\n"
+                                            "diffs=0\n"
+                                            "for i,(a,b) in enumerate(itertools.zip_longest(f1,f2),1):\n"
+                                            "  if a is None or b is None or json.loads(a)!=json.loads(b):\n"
+                                            "    diffs+=1\n"
+                                            "    if diffs<=5: print('DIFF line',i,repr(a),repr(b))\n"
+                                            "print('parsed-JSON/tail diffs:',diffs)\n")
+                                       (str out-file) (str oracle-out))
+                        (System/exit 1)))))))
             (println "[load-bench] PASS")))
         (finally
           (fs/delete-tree work-dir))))))

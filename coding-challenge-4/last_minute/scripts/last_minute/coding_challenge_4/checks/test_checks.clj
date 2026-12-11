@@ -131,6 +131,25 @@
               (errln combined)
               (swap! fail-count inc))))
 
+        (let [lb-root (fs/path work-dir "lb-gate-fixture")
+              lb-lm (fs/path lb-root "last_minute")
+              lb-load (fs/path lb-root "load")
+              lb-oracle-dir (fs/path lb-lm "dev" "spikes" "independent-oracle-agrees" "oracle-work")
+              _ (fs/create-dirs (fs/path lb-load "data"))
+              _ (fs/create-dirs lb-oracle-dir)
+              _ (process/shell "bash" "-c" (str "printf '{\"a\":1}\\n' | gzip -c > '" (fs/path lb-load "orders-1m.jsonl.gz") "'"))
+              run-sh (fs/path lb-lm "run.sh")
+              _ (spit (str run-sh) "#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == \"--setup-only\" ]]; then exit 0; fi\npython3 -c 'import sys; sys.stdin.read(); sys.stdout.write(\"{\\\"a\\\":1}\\n\" * 1000000)'\n")
+              _ (process/shell "chmod" "+x" (str run-sh))
+              _ (spit (str (fs/path lb-oracle-dir "oracle.py")) "import sys\nsys.stdin.read()\nsys.stdout.write('{\"a\": 1}\n' * 999999)\n")
+              scripts-cp (str (fs/absolutize "scripts"))
+              r1 (process/shell {:dir (str lb-lm) :continue true :out :string :err :string}
+                                "bb" "-cp" scripts-cp "-e" "(require '[last-minute.coding-challenge-4.checks.load-bench :as lb]) (lb/main [])")
+              r2 (process/shell {:dir (str lb-lm) :continue true :out :string :err :string}
+                                "bb" "-cp" scripts-cp "-e" "(require '[last-minute.coding-challenge-4.checks.load-bench :as lb]) (lb/main [\"--with-oracle\" \"--no-expected-sha\"])")]
+          (assert-exit "bench:load fails loudly on canonical output SHA-256 mismatch" 1 r1)
+          (assert-exit "bench:load --with-oracle fails loudly on byte/line-count mismatch" 1 r2))
+
         (println (str "Summary: " @pass-count " passed, " @fail-count " failed."))
         (when-not (zero? @fail-count)
           (System/exit 1)))
