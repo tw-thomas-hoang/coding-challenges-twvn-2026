@@ -1,20 +1,22 @@
-# Future business extensions (post-submission guide)
+# Post-baseline extensions and future proposals
 
-> **Post-baseline scope.** Every document in this folder explores a business extension beyond the judged `./run.sh` stdin/stdout baseline. The baseline engine (`core.*`, `shell.*`, and `./run.sh`) stays isolated from extension code. Five extensions are implemented behind `mise exec -- bb ext:story-demo` (messy address normalisation, dual-city geography and truck bans, minimal 2-vehicle fit, calibrated `p90` delivery promises, and Jetty 12 capacity holds). Every other proposal below stays cut as a **Documented design/future proposal** to keep complexity proportional to the brief.
+> **Post-baseline scope.** Five extensions in this folder are built (four complete demos plus minute-level promise calibration) and four remain unbuilt future proposals. Every extension stays isolated from the judged `./run.sh` stdin/stdout baseline (`core.*`, `shell.*`), and the extension demos are separate demonstrations rather than one end-to-end integrated quote pipeline. Spikes under `dev/spikes/` investigate changes to built extensions or test ideas; they do not turn a built extension back into a proposal.
 
-## What is built vs cut (and what each cut retires)
+Document roles across `last_minute/`: `README.md` provides system navigation, each feature page in `docs/extensions/` holds the living contract for that extension (or proposal), `docs/experiments/` records investigations and evidence, `dev/spikes/` holds runnable research, `docs/performance-and-observability.md` captures system-level performance implications, and `docs/decisions/` records lasting architecture choices.
+
+## Built extensions versus unbuilt future proposals
 
 | Extension | Status | What cutting or scoping retires |
 | --- | --- | --- |
-| [Vietnamese address parsing](address-nlp.md) | Built (`ext.address-nlp`, `bb test:address`) | Paid commercial address APIs and hosted LLMs |
-| [Real geography and truck bans](geography.md) | Built (`ext.routing-graphhopper`, `bb test:routing`) | Commercial map APIs and hardcoded city polygons |
-| [Vehicle fit](vehicle-fit.md) (motorbike + truck only) | Built (`ext.vehicle-fit`) | Third `van` tier and unverified core hub-slot coupling |
-| [Promise accuracy](promise-accuracy.md) (minute-level synthetic calibration built; nightly lane learning future) | Partial: minute-level `p90` last-mile calibration built (`ext.routing-promise`, `data/ext/promise-policy.json`); nightly delivery-outcome learning and `transit-days.json` publication remain future proposals | Uncalibrated single-multiplier ETAs on short urban legs (synthetic calibration only; not operational outcome feedback) |
-| [Capacity holds](capacity-hold.md) (Ring/reitit/Muuntaja on Jetty 12) | Built (`ext.capacity-hold`, `ext.http-ring`, `bb test:http`) | Legacy JDK `HttpServer` (10/18 contract pass, client hangs on `AssertionError`, OOM on unbounded bodies) |
-| [Split linehaul and last mile](split-linehaul-last-mile.md) | Documented design/future proposal | Multi-leg destination-hub capacity accounting that breaks the single-hub pickup model |
-| [Price-lock window](price-lock-window.md) | Documented design/future proposal | Edge signing secrets, key rotation, and coupled price+capacity locks |
-| [Pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) | Documented design/future proposal | Timezone and holiday-calendar coupling inside `core.dispatch` |
-| [Late fuel-board correction](late-board-correction.md) | Documented design/future proposal | Bitemporal `(effective_from, published_at)` indexing and credit/debit note workflows |
+| [Vietnamese address parsing](address-nlp.md) | Built (`ext.address-nlp`, `ext.address-nlp-python`, `bb test:address`, `bb ext:address-eval`) | Paid commercial address APIs and hosted LLMs |
+| [Real geography and truck bans](geography.md) | Built (`ext.routing-graphhopper`, `bb test:routing`, `bb ext:routing-demo`) | Commercial map APIs and hardcoded city polygons |
+| [Vehicle fit](vehicle-fit.md) (motorbike + truck only) | Built (`ext.vehicle-fit`); third `van` tier and tour solver cut as future proposal | Third `van` tier and unverified core hub-slot coupling |
+| [Promise calibration and lane learning](promise-accuracy.md) | Partial: minute-level `p90` last-mile calibration built (`ext.routing-promise`, `data/ext/promise-policy.json`); nightly delivery-outcome learning and `transit-days.json` publication remain future proposal | Uncalibrated single-multiplier ETAs on short urban legs (synthetic calibration only; not operational outcome feedback) |
+| [Capacity holds](capacity-hold.md) (Ring/reitit/Muuntaja on Jetty 12) | Built (`ext.capacity-hold`, `ext.http-ring`, `bb test:http`, `bb ext:demo`, `bb ext:serve`) | Legacy JDK `HttpServer` (10/18 contract pass, client hangs on `AssertionError`, OOM on unbounded bodies) |
+| [Split linehaul and last mile](split-linehaul-last-mile.md) | Unbuilt future proposal | Multi-leg destination-hub capacity accounting that breaks the single-hub pickup model |
+| [Price-lock window](price-lock-window.md) | Unbuilt future proposal | Edge signing secrets, key rotation, and coupled price+capacity locks |
+| [Pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) | Unbuilt future proposal | Timezone and holiday-calendar coupling inside `core.dispatch` |
+| [Late fuel-board correction](late-board-correction.md) | Unbuilt future proposal | Bitemporal `(effective_from, published_at)` indexing and credit/debit note workflows |
 
 ## What the submitted engine promises, and where it stops
 
@@ -72,10 +74,10 @@ When rebuilding the submitted engine under `last-minute.coding-challenge-4`, kee
 
 Together, these thin seams add roughly 55–75 minutes on top of the planned ADRs (estimate) and keep every unbuilt feature out of the runtime path.
 
-## Open business choices before building any extension
+## Open business choices for unbuilt proposals and future production
 
-Every proposal above leaves concrete product decisions for Thomas, Grace, or a product owner before implementation begins:
+Confirmed demo defaults already live in `data/ext/` (including `900 s` / 15-minute holds with strict `0%` overbooking in `capacity-hold-policy.json` and `20 kg` / `50 × 40 × 50 cm` motorbike limits in `vehicle-fit-boards.json`). The remaining choices below stay open for unbuilt proposals or future production rollout:
 
 - Rule readability: have an outside reviewer (not the prototype author or same model) grade `dev/spikes/rule-representation/blind-read/inputs.edn` to settle whether a small data DSL justifies its `1.5x` to `2.4x` overhead over plain EDN tables ([ADR 0009](../decisions/0009-where-business-rules-live.md)).
-- Checkout promises: decide whether [price locks](price-lock-window.md) also reserve hub space via [capacity holds](capacity-hold.md), how long holds last, whether post-cut-off orders price on order date or rolled pickup date ([pickup cut-off](pickup-cutoff-and-capacity-calendar.md)), and whether [late boards](late-board-correction.md) default to `honour` or `re-quote`.
-- External data vs offline open data: decide whether production will stay on structured dual catalogues and offline OpenStreetMap routing, or pay for commercial Vietnam map and address APIs plus hosted LLM fallbacks under customer privacy rules ([address parsing](address-nlp.md), [real geography](geography.md)).
+- Unbuilt checkout proposals: decide whether [price locks](price-lock-window.md) also reserve hub space via [capacity holds](capacity-hold.md), whether post-cut-off orders price on order date or rolled pickup date ([pickup cut-off](pickup-cutoff-and-capacity-calendar.md)), and whether [late boards](late-board-correction.md) default to `honour` or `re-quote`.
+- Production data and overload policies: decide whether production stays on structured dual catalogues and offline OpenStreetMap routing or pays for commercial Vietnam map/address APIs plus hosted LLM fallbacks ([address parsing](address-nlp.md), [real geography](geography.md)), and whether to enable `--max-in-flight` shedding in `ext.http-ring` ([performance and observability](../performance-and-observability.md)).

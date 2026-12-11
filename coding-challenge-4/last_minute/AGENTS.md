@@ -25,7 +25,7 @@ Follow only the record that governs your task:
 - [ADR 0007: From 1,000,000 to 20,000,000 orders](docs/decisions/0007-from-1m-to-20m-orders.md): follow for the scale-question answer; the submitted engine stays single-process.
 - [ADR 0008: Linking decisions, experiments, and scratchpads](docs/decisions/0008-linking-decisions-experiments-and-scratchpads.md): follow before editing docs for two-way ADR-experiment links, pre-registration honesty, and publication-scan rules.
 - [ADR 0009: Where business rules live](docs/decisions/0009-where-business-rules-live.md): follow when comparing Extensible Data Notation (EDN) policy tables against external rule engines for post-submission extensions.
-- [Future business extensions](docs/extensions/README.md): follow for the built post-baseline extensions, documented future proposals, and day-one boundaries.
+- [Post-baseline extensions and future proposals](docs/extensions/README.md): follow for the built post-baseline extensions, unbuilt future proposals, and day-one boundaries.
 - [Experiment records](docs/experiments/) and [runnable spikes](dev/spikes/): follow when verifying a number, workload, or benchmark cited by an ADR. Spikes are tests of ideas and belong beside their explaining experiment records.
 
 ## Core architectural guards

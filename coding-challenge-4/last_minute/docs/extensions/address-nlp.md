@@ -1,28 +1,27 @@
-# Extension proposal: Vietnamese address parsing (`address-nlp`)
+# Vietnamese address parsing (`ext.address-nlp`)
 
-> **Post-baseline extension slice (isolated from `./run.sh`).** Part of [the extensions guide](README.md). Free-text addresses are out of scope in brief section 2.9, and section 3.3 lists a parser as a creative bonus. After the judged baseline passed all acceptance checks, the team built a deterministic-first gazetteer (`src/last_minute/coding_challenge_4/ext/address_nlp.clj`) paired with an optional local Python Vietnamese natural language processing (NLP) fallback via `libpython-clj` (`src/last_minute/coding_challenge_4/ext/address_nlp_python.clj`, isolated behind `:ext-address-nlp` in `deps.edn` and `mise exec -- bb test:address` / `mise exec -- bb ext:address-eval`). Nothing here enters `./run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays unchanged. Cleanly resolved addresses also feed downstream street routing in [real geography and vehicle-aware routing](geography.md).
+> **Built post-baseline extension (isolated from `./run.sh`).** Part of [the extensions guide](README.md). Free-text addresses are out of scope in brief section 2.9, and section 3.3 lists a parser as a creative bonus. The deterministic Clojure gazetteer (`src/last_minute/coding_challenge_4/ext/address_nlp.clj`) and optional local Python fallback (`src/last_minute/coding_challenge_4/ext/address_nlp_python.clj`) are built and verified behind `:ext-address-nlp` in `deps.edn`. Extension code never enters `./run.sh`, and the judged `1,000,000`-order SHA-256 baseline stays unchanged. Cleanly resolved addresses feed downstream street routing in [real geography and vehicle-aware routing](geography.md) as a separate demonstration.
 
-## Business requirement
+## Current behavior, entry points, and limits
 
-Shops and buyers paste free-text Vietnamese addresses with `số nhà`, `ngõ`, `ngách`, `hẻm`, abbreviations (`P.`, `Q.`, `TP.`), missing diacritics, and mixed pre-merger and post-merger units. Turning free text into structured `{province, district, ward}` inputs cuts manual fixes and misrouted parcels. Logistics operations pays for this work through fewer failed deliveries and support tickets, alongside merchant onboarding through lower checkout friction (inferred).
+The built extension runs a deterministic Clojure gazetteer (`ext.address-nlp`) first over `../data/provinces.json`, `../data/mapping.csv`, `data/ext/wards.csv`, and `data/ext/address-aliases.json`, redacting street numbers and phone numbers (`[NUM]`, `[PHONE]`) before logging and preserving administrative prefixes (`P.` vs `Q.`) until disambiguation finishes. Inputs with deterministic confidence below `0.85` route to the optional local Python fallback (`ext.address-nlp-python`) using `libpython-clj`, `underthesea 9.5.0`, and `rapidfuzz 3.14.7`. On the 42-case evaluation set (`data/ext/address-eval-set.json`), the hybrid path reaches `39/42` full-record matches and `34/34` (`100.0%`) precision on auto-accepted cases (`t = 0.85`, `observed`).
 
-## Recommendation and effort
+- **Entry points and tests:** `bash dev/spikes/address-cold-start/rerun.sh` (isolated cold-start setup + checks), `mise exec -- bb ext:setup-address-nlp`, `mise exec -- bb test:address` (`2` tests, `16` assertions), `mise exec -- bb ext:address-eval`, `mise exec -- bb check:engine` (deterministic tests in `test/`), and Act 1 of `mise exec -- bb ext:story-demo` (deterministic gazetteer only).
+- **Current limits:** Not wired ahead of `./run.sh`; `load-gazetteer` seeds ward-only rows from `data/ext/wards.csv` across known districts of the same city, so conflicting `(district, ward)` pairs whose ward appears in `wards.csv` can match deterministically (`inferred`); hosted LLM or human-queue fallback remains unbuilt.
 
-The built post-baseline extension uses a deterministic Clojure gazetteer (`ext.address-nlp`, exercised by `bb ext:story-demo`) with an optional local Python fallback via `libpython-clj`, `underthesea 9.5.0`, and `rapidfuzz 3.14.7` (`ext.address-nlp-python`, exercised by `bb test:address` and `bb ext:address-eval`). On the 42-case evaluation set (`data/ext/address-eval-set.json`), the hybrid path reaches `39/42` full-record matches and `34/34` (`100.0%`) precision on auto-accepted cases (`t = 0.85`, observed). Hosted LLM or human-queue fallback remains a future production option for addresses that fall below threshold; the earlier `28`-case Python prototype (`15,261 addresses/s`, `67.9%` auto-accepted at `100.0%` precision) is retained below as historical option analysis. Estimated build effort for a full production intake adapter with hosted/human fallback is `3–5` engineer-days (estimate).
+## Business requirement and metric to watch
 
-## One metric to watch
+Shops and buyers paste free-text Vietnamese addresses with `số nhà`, `ngõ`, `ngách`, `hẻm`, abbreviations (`P.`, `Q.`, `TP.`), missing diacritics, and mixed pre-merger and post-merger units. Watch the **silent misparse rate** on auto-accepted addresses (wrong `province` or `ward` emitted above threshold `t`, measured weekly on a sampled human audit).
 
-Watch the silent misparse rate on auto-accepted addresses (wrong `province` or `ward` emitted above threshold `t`, measured weekly on a sampled human audit).
+## Open production choices (beyond the built local fallback)
 
-## Day-one seam for `last_minute/`
-
-Include one pure `parse-address` function in `core.normalize` called by `parse-order` for `:from` and `:to` (estimated cost `10–15` minutes inside the 6–8 hour box, because the brief already requires a single normalization function). Skip any parser protocol, confidence fields, or free-text input branches on day one.
-
-## Open questions for Thomas and Grace
-
-- Should shorthand city aliases (`HCM`, `HN`, `SG`) auto-resolve inside the parser adapter when the strict engine rejects `"HCM"`, or require confirmation?
+- Should shorthand city aliases (`HCM`, `HN`, `SG`) auto-resolve inside a production intake adapter when the strict engine rejects `"HCM"`, or require confirmation?
 - Can customer address text leave the virtual private cloud (VPC) for a hosted LLM after stripping street numbers and phones, or does personally identifiable information (PII) policy restrict fallback to an in-VPC model or human review?
-- Who owns the labelled evaluation set and weekly misparse audit once the adapter ships: engineering or operations?
+- Who owns the labelled evaluation set and weekly misparse audit once a production adapter ships: engineering or operations?
+
+## Historical exploration and day-one seam
+
+Before building `ext.address-nlp`, an earlier throwaway Python prototype across `28` messy Vietnamese addresses ran at `15,261 addresses/s` and auto-accepted `67.9%` of cases at `100.0%` precision (`t = 0.85`, `observed`); estimated effort for a full production intake adapter with hosted/human fallback was `3–5` engineer-days (`estimate`). The baseline engine keeps one pure `parse-address` boundary in `core.normalize` called by `parse-order`, leaving parser protocols and free-text branches outside `./run.sh`.
 
 ## What real products do
 

@@ -1,14 +1,21 @@
-# Extension proposal: Promise accuracy and lane transit learning
+# Promise calibration (`ext.routing-promise`) and future lane transit learning
 
-> **Not part of the submission.** Proposal for later (part of [the extensions guide](README.md)). Nothing here enters `src/`, `test/`, or `run.sh`. See [explain-a-quote cost](../experiments/explain-a-quote-cost.md) for the `--trace` fields, [DuckDB audit speed](../experiments/duckdb-asof-audit-speed.md) for offline scans, and [pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) for manual storm overrides.
+> **Partially built (isolated from `./run.sh`).** Part of [the extensions guide](README.md). Minute-level per-city `p90` last-mile promise calibration (`src/last_minute/coding_challenge_4/ext/routing_promise.clj`, `data/ext/promise-policy.json`) is **built** and verified. Nightly delivery-outcome ingestion in DuckDB and day-level `transit-days.json` lane learning remain an **unbuilt future proposal**. Nothing here enters `./run.sh`.
 
-## Business requirement
+## Current behavior (built): minute-level last-mile promise calibration
 
-Operations wants to compare each quote's `promised_date` against the parcel's actual delivery date and adjust lane `transit_days` automatically when a corridor slows down. Customer experience and logistics operations pay for promise accuracy because missed delivery dates drive support tickets, refunds, and merchant churn.
+`ext.routing-promise` computes calibrated minute-level last-mile arrival promises (`base-min * slope + buffer-min`) from `data/ext/promise-policy.json` (Hà Nội `2.20x + 7.0 min`, Hồ Chí Minh City `2.05x + 8.1 min`, beside the `1.45x + 11.2 min` control), evaluates Service Level Indicator (SLI), Service Level Objective (SLO) error budgets, and Service Level Agreement (SLA) breach credits (`10 min` grace, `15,000 VND` credit), and never alters baseline `:promised-date`.
 
-## Recommendation and effort
+- **Entry points and tests:** `mise exec -- bb check:engine` (`ext_vehicle_fit_and_routing_test.clj`), `mise exec -- bb test:routing` (`4` tests, `243` assertions), `mise exec -- bb ext:routing-demo`, Act 3 of `mise exec -- bb ext:story-demo` (fixed 6-minute base leg), and the tuning spike `dev/spikes/routing-promise-joint-tuning/tune_promise.clj`.
+- **Current limits:** Calibration uses deterministic synthetic traffic regimes (`simulate-regime-trips`), not operational delivery-outcome telemetry; it is not wired into `./run.sh`.
 
-Use `offline-duckdb-board` publishing daily effective-dated `transit-days.json` boards computed with `ewma-p90-round` (an exponentially weighted moving average over the daily 90th percentile, rounded with a hard min/max clamp), paired with human overrides for forecasted storms. In our `24,000`-delivery Python simulation across a 7-day storm, `ewma-p90-round` cut total late deliveries from `12.47%` to `9.86%` and storm late rate from `100.00%` to `66.43%` (observed). Estimated build effort is `3–5` engineering days once delivery-completion events exist (estimate).
+## Unbuilt future proposal: nightly delivery-outcome lane learning
+
+Operations wants to compare each quote's `promised_date` against actual delivery dates and adjust lane `transit_days` automatically when a corridor slows down. See [explain-a-quote cost](../experiments/explain-a-quote-cost.md) for the `--trace` fields, [DuckDB audit speed](../experiments/duckdb-asof-audit-speed.md) for offline scans, and [pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) for manual storm overrides.
+
+### Proposal recommendation and effort (unbuilt)
+
+Use `offline-duckdb-board` publishing daily effective-dated `transit-days.json` boards computed with `ewma-p90-round` (an exponentially weighted moving average over the daily 90th percentile, rounded with a hard min/max clamp), paired with human overrides for forecasted storms. In our `24,000`-delivery Python simulation across a 7-day storm, `ewma-p90-round` cut total late deliveries from `12.47%` to `9.86%` and storm late rate from `100.00%` to `66.43%` (`observed`). Estimated build effort is `3–5` engineering days once delivery-completion events exist (`estimate`).
 
 ## One metric to watch
 

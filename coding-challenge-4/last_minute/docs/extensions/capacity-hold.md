@@ -1,29 +1,37 @@
-# Extension proposal: capacity-hold
+# Capacity holds (`ext.capacity-hold` and `ext.http-ring`)
 
-> **Post-baseline extension demo (isolated from `./run.sh`).** Part of [the extensions guide](README.md). After the judged baseline cleared all acceptance criteria, the team built an isolated demonstration of this design under `src/last_minute/coding_challenge_4/ext/` (`ext.capacity-hold` and `ext.http-ring` on Jetty 12, tested in `test/last_minute/coding_challenge_4/ext_capacity_hold_and_http_test.clj` and `test-ext/last_minute/coding_challenge_4/ext_capacity_hold_adversarial_test.clj`) behind `mise exec -- bb ext:story-demo`, `mise exec -- bb ext:demo`, and `mise exec -- bb ext:serve 8080`. Extension code never alters `./run.sh` stdin/stdout output. For the shared rule-placement decision and earlier prototype benchmarks across all five policy extensions, see [ADR 0009](../decisions/0009-where-business-rules-live.md), [rule-representation comparison](../experiments/rule-representation-comparison.md), and the runnable prototype in [dev/spikes/rule-representation/capacity-hold/](../../dev/spikes/rule-representation/capacity-hold/). Checkout price guarantees interact with holds in [price-lock window](price-lock-window.md).
+> **Built post-baseline extension (isolated from `./run.sh`).** Part of [the extensions guide](README.md). The capacity-hold state machine (`src/last_minute/coding_challenge_4/ext/capacity_hold.clj`) and its Ring + reitit + Muuntaja HTTP server on Jetty 12 (`src/last_minute/coding_challenge_4/ext/http_ring.clj`) are implemented and tested. Extension code never enters `./run.sh` and never modifies the judged `1,000,000`-order stdin/stdout baseline.
 
-## Business requirement
+## Current behavior, entry points, and limits
 
-A merchant or shopper requests a quote and reserves hub capacity for `N` minutes before booking. If checkout finishes before expiry, the reserved weight becomes permanent. Otherwise, capacity returns to the hub. The logistics operator pays for abandoned holds in two ways. Empty day-1 truck space remains after later parcels slip to day 2, and bots can hoard scarce motorbike slots without a refundable fee or account cap.
+`ext.capacity-hold` implements a clock-free per-hub state machine (`:held`, `:booked`, `:released`, `:expired`) backed by `data/ext/capacity-hold-policy.json` (confirmed demo defaults: `900 s` / 15-minute hold duration, `0%` overbooking for strict zero oversell, `backfill_expired: false`, and `max_active_holds_per_account: 10`). `ext.http-ring` wraps that state machine in a loopback Jetty 12 server using Java virtual threads, one volatile in-memory `atom` per `[vehicle hub]`, server-owned monotonic time (`:clock-fn`), and an opt-in nonblocking `Semaphore` admission guard (`:max-in-flight` / `--max-in-flight <n>`, default `nil`).
 
-## Recommendation and effort
+- **HTTP routes:** `POST /holds` (`201` held, `409` no-capacity/account-cap/conflict, `400` invalid), `POST /holds/book` (`200` booked, `404` unknown, `409` rejected), `POST /holds/release` (`200` released, `404` unknown, `409` already booked), `GET /hub-state`, `POST /quote-preview`, `GET /health`, and opt-in `GET`/`DELETE /metrics` (`:metrics? true`). Every response carries `X-Hold-Durability: volatile-in-memory`.
+- **Entry points and verification:** `mise exec -- bb test:http` (`10` tests, `104` assertions covering contract, adversarial cases, 64-shop race, concurrent `test.check`, hub isolation, and `--max-in-flight`), `mise exec -- bb check:engine` (pure state-machine tests in `test/`), `mise exec -- bb ext:demo` (bounded race), `mise exec -- bb ext:serve 8080`, and Act 4 of `mise exec -- bb ext:story-demo`.
+- **Load evidence and system implications:** See [HTTP hold capacity under open arrivals and local replicas](../experiments/http-load-and-replicas.md) for measured throughput, GC, and replica ownership results, and [performance and observability practices](../performance-and-observability.md) for the USE checklist and admission-control trade-offs.
+- **Current limits:** State is volatile in memory (standalone `append-wal!` / `replay-wal` helpers in `ext.capacity-hold` are not wired into `ext.http-ring`); holds are not wired into `./run.sh` batch booking; domain `409` rejections are policy outcomes rather than resource errors.
 
-Model capacity holds as a pure state machine (`requested`, `held`, `booked`, `expired`, `released`) backed by `plain-edn-tables` (Clojure data notation (EDN) transition map with pure functions), with `data-dsl-interpreter` (a small domain-specific language (DSL) interpreter) left open as a taste call. On the real `100,000`-order 11.11 slice, the plain table prototype ran at `2.87 µs/order` on a per-hub `atom`, `4.09 µs/order` on `dosync` refs, and `2.53 µs/order` on write-ahead log (WAL) replay with zero oversells (observed). By contrast, the Fulcro statecharts prototype (`com.fulcrologic/statecharts` `1.4.0`) ran `62x` slower at `178.82 µs/order` (observed). With holds disabled, the full `1,000,000`-order stream matched SHA-256 `9d1266d67fe399666a6eece87ce9f75fa2e7f798c48bc49fab2f1d2e1ba1a012` in `7,949.3 ms` (observed). Estimated build effort is `2–3` engineer-days (estimate).
+## Confirmed demo defaults versus open production choices
 
-## One metric to watch
+Confirmed defaults in `data/ext/capacity-hold-policy.json` stay settled for the demo: `15`-minute (`900 s`) hold duration, strict zero oversell (`confirmed_g + active_held_g <= daily_cap_g`), `10` active holds per account, and no backward pull of slipped day-2 orders when a day-1 hold expires.
 
-Watch **hold-expiry abandonment rate** (`expired_holds / total_holds` per hub-day). A spike flags either bot hoarding or checkout friction that slips other parcels to day + 1.
+Choices that remain open for future production deployment:
+- Whether to enable `--max-in-flight` shedding in production and what in-flight cap `N` (or deferred Jetty 12 `QoSHandler` queue bound) matches the latency target.
+- Whether multi-replica production deployments should use static hub-owner routing with durable per-hub WAL/standby recovery or a shared transactional store ([http-load-and-replicas.md](../experiments/http-load-and-replicas.md)).
+- Whether future [price locks](price-lock-window.md) should also reserve hub capacity through this hold service.
+- Whether an outside human reader grading `dev/spikes/rule-representation/blind-read/inputs.edn` justifies switching from plain Clojure data tables to a small data DSL ([ADR 0009](../decisions/0009-where-business-rules-live.md)).
 
-## Day-one seam for `last_minute/`
+## Business requirement and metric to watch
 
-Include the `HubCapacityBook` protocol (`used-weight` and `record-weight!` in `last-minute.coding-challenge-4.core.dispatch-state`; estimated cost `15–20` minutes inside the 6–8 hour box, already planned in [ADR 0006](../decisions/0006-one-writer-and-ordered-output.md) and [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md)). Skip any `HoldStore` protocol, `now` parameter, or lease fields on day one because the brief has no booking step or wall clock.
+A merchant or shopper requests a quote and reserves hub capacity before booking. If checkout finishes before expiry, the reserved weight becomes permanent; otherwise, capacity returns to the hub. Watch **hold-expiry abandonment rate** (`expired_holds / total_holds` per hub-day): a spike flags either bot hoarding or checkout friction that slips other parcels to day + 1.
 
-## Open questions for Thomas and Grace
+## Historical exploration and prototype benchmarks
 
-- How much is pure-data DSL readability worth compared to the `1.48x` speed margin and simpler code of `plain-edn-tables`?
-- How many minutes (`N`) should a hold last, and should holds stay free with a per-account cap or carry a small refundable hold fee?
-- Must `confirmed_g + active_held_g <= daily_cap_g` stay strict (zero oversell), or may the operator overbook by a fixed share of expected abandonments?
-- When a day-1 hold expires after a later parcel already slipped to day 2, should day 2 stay fixed to keep promised dates stable, or should new orders backfill the day-1 hole?
+Before building `ext.capacity-hold` and `ext.http-ring`, the team compared rule representations in [dev/spikes/rule-representation/capacity-hold/](../../dev/spikes/rule-representation/capacity-hold/) (recorded in [rule-representation comparison](../experiments/rule-representation-comparison.md) and [ADR 0009](../decisions/0009-where-business-rules-live.md)). On the real `100,000`-order 11.11 slice, the earlier plain-table prototype ran at `2.87 µs/order` on a per-hub `atom`, `4.09 µs/order` on `dosync` refs, and `2.53 µs/order` on WAL replay with zero oversells (`observed`), whereas Fulcro statecharts (`1.4.0`) ran `62x` slower at `178.82 µs/order` (`observed`). Those measurements belong to the historical prototype, not the current Jetty 12 server.
+
+## Day-one seam kept in `last_minute/`
+
+The baseline engine keeps the `HubCapacityBook` protocol (`used-weight` and `record-weight!` in `last-minute.coding-challenge-4.core.dispatch-state`, [ADR 0006](../decisions/0006-one-writer-and-ordered-output.md), [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md)) while keeping `HoldStore`, `now` parameters, and lease fields outside the judged baseline.
 
 ## What real products do
 
@@ -35,7 +43,7 @@ Parcel and freight quote endpoints hold no hub or vehicle capacity at all. [Giao
 
 Travel stands out as the main outlier because airlines and hotels overbook against predicted no-shows and compensate bumped guests. The [U.S. Department of Transportation (DOT) 24-hour rule](https://www.transportation.gov/individuals/aviation-consumer-protection/buying-ticket) requires a free `24`-hour hold or a penalty-free `24`-hour refund on flights booked `7+` days ahead (`reported`). [United FareLock](https://www.united.com/en/us/fly/reservations/farelock.html) sells non-refundable `3`, `7`, or `14`-day seat holds (`reported`). Parcel operators avoid deliberate oversell because a missed cut-off breaks promised dates, and released room opens to new orders rather than pulling promised day-2 orders backward (`reported`).
 
-Decision for Thomas and Grace: should this engine follow the grocery norm (a short free per-account hold with strict zero oversell and open-pool backfill), the parcel-API norm (no hold before booking), or the travel outlier (paid longer holds or controlled overbooking)?
+*Historical note from earlier market research:* the current demo follows the grocery norm (short free per-account hold with strict zero oversell and no backward pull of slipped orders, configured in `data/ext/capacity-hold-policy.json`). Whether a future production service keeps checkout holds or switches to booking-only allocation remains a business choice outside this demo.
 
 <details>
 <summary>Detailed state diagram, four-level test list, three-representation benchmark, seams, and non-functional qualities</summary>
