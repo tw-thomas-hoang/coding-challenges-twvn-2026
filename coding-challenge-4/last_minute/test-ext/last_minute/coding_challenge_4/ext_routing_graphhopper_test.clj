@@ -6,7 +6,9 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [last-minute.coding-challenge-4.ext.data :as ext-data]
             [last-minute.coding-challenge-4.ext.routing-address :as raddr]
-            [last-minute.coding-challenge-4.ext.routing-graphhopper :as gh]))
+            [last-minute.coding-challenge-4.ext.routing-demo :as rdemo]
+            [last-minute.coding-challenge-4.ext.routing-graphhopper :as gh]
+            [last-minute.coding-challenge-4.ext.routing-promise :as rprom]))
 
 (def ^:private loaded-ext (ext-data/load-ext-data "data/ext"))
 (def ^:private board-2026 (ext-data/vehicle-fit-board-on loaded-ext "2026-07-05"))
@@ -128,3 +130,57 @@
                     snap-allowance (+ (double (:origin-snap-m res)) (double (:dest-snap-m res)) 5.0)]
                 (is (>= (+ (double (:distance-m res)) snap-allowance) hv)
                     (str "Route beat geometric lower bound: dist=" (:distance-m res) " hv=" hv))))))))))
+
+(deftest routing-demo-honours-flagged-vehicle-decision-and-city-promise-model
+  (let [policy (:promise-policy loaded-ext)]
+    (doseq [city (:cities loaded-ext)]
+      (let [r (get @routers-atom city)
+            route-calls (atom 0)
+            route-fn (fn [req]
+                       (swap! route-calls inc)
+                       (gh/route r req))
+            city-wards (mapv #(get wards %) (raddr/wards-for-city wards city))
+            outside (first (filter (complement :in-ban-zone?) city-wards))
+            inside (first (filter :in-ban-zone? city-wards))
+            c-name (:display-city outside)
+            flagged-order {:order-id "TEST-FLAG-ALLEY"
+                           :city city
+                           :promised-date "2026-07-07"
+                           :from {:province c-name :ward (:display-ward outside)}
+                           :to {:province c-name :ward (:display-ward inside)}
+                           :chargeable-weight-g 120000
+                           :actual-weight-g 120000
+                           :dimensions {:length-cm 100 :width-cm 70 :height-cm 60}
+                           :road-access :alley
+                           :departure-hour-min [11 0]
+                           :linehaul-km 10}
+            bike-order {:order-id "TEST-BIKE-OK"
+                        :city city
+                        :promised-date "2026-07-05"
+                        :from {:province c-name :ward (:display-ward outside)}
+                        :to {:province c-name :ward (:display-ward inside)}
+                        :chargeable-weight-g 4500
+                        :actual-weight-g 4500
+                        :dimensions {:length-cm 30 :width-cm 25 :height-cm 20}
+                        :road-access :alley
+                        :departure-hour-min [7 30]
+                        :linehaul-km 4}]
+        (testing (str city ": flagged order skips routing and attaches no delivery promise")
+          (reset! route-calls 0)
+          (let [res (rdemo/evaluate-sample-order route-fn wards board-2026 policy city flagged-order)]
+            (is (= :flag (get-in res [:fit :decision])))
+            (is (zero? @route-calls))
+            (is (nil? (:route-res res)))
+            (is (nil? (get-in res [:enriched :last-mile-promise])))))
+
+        (testing (str city ": assigned order uses city-calibrated promise model")
+          (reset! route-calls 0)
+          (let [res (rdemo/evaluate-sample-order route-fn wards board-2026 policy city bike-order)
+                expected-model (rprom/city-promise-model policy city)
+                prom (get-in res [:enriched :last-mile-promise])]
+            (is (= :assign (get-in res [:fit :decision])))
+            (is (= 1 @route-calls))
+            (is (= :ok (get-in res [:route-res :status])))
+            (is (= :city-model (:model-source prom)))
+            (is (= (:slope expected-model) (:slope prom)))
+            (is (= (:buffer-min expected-model) (:buffer-min prom)))))))))

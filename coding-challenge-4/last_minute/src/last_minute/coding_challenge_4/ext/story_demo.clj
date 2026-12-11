@@ -94,7 +94,7 @@
                                    (name (:status r-peak)))))
                 (finally
                   (gh/close-router! router))))
-            (println (format "    [OSM slice %s not cached; run `mise exec -- bb ext:fetch-osm` for live GraphHopper routing]"
+            (println (format "    [OSM slice %s not cached; run `mise exec -- bb ext:fetch-osm` and slice with `dev/spikes/osm-city-extraction/rerun.sh` (see docs/reproduce.md) for live GraphHopper routing]"
                              (.getPath pbf-file)))))))))
 
 (defn- act-3-delivery-promise [ext-dir]

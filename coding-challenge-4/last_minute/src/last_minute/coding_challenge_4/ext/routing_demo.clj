@@ -169,6 +169,44 @@
       (.exists (io/file full-pbf)) full-pbf
       :else nil)))
 
+(defn evaluate-sample-order
+  "Evaluates one sample `order` through the two-vehicle gate (`ext.vehicle-fit`),
+  optional street routing via `route-fn`, and city-calibrated promise attachment
+  (`ext.routing-promise`).
+
+  Returns `{:fit fit-map :route-res route-or-nil :enriched quote-map}`:
+  - When `(:decision fit)` is `:assign`, selects the routing profile for `(:vehicle fit)`
+    and `(vf/truck-class-for-weight board city-norm (:chargeable-weight-g order))`,
+    invokes `(route-fn req)`, and calls the 4-arity `rprom/attach-last-mile-promise`
+    with `city-norm` so the city-calibrated promise model applies.
+  - When `(:decision fit)` is not `:assign` (for example `:flag`), does not invoke
+    `route-fn`, sets `:route-res` to `nil`, and sets `:last-mile-promise` to `nil`."
+  [route-fn ward-table board promise-policy city-norm order]
+  (let [from-pt (raddr/ward->point ward-table (:from order))
+        to-pt (raddr/ward->point ward-table (:to order))
+        fit (vf/decide-vehicle board
+                               (assoc order :in-ban-zone? (boolean (:in-ban-zone? to-pt))))
+        base-quote {:order-id (:order-id order) :promised-date (:promised-date order)}]
+    (if (= :assign (:decision fit))
+      (let [veh (:vehicle fit)
+            truck-class (vf/truck-class-for-weight board city-norm (:chargeable-weight-g order))
+            prof (gh/select-profile board
+                                    {:vehicle veh
+                                     :city city-norm
+                                     :truck-class truck-class
+                                     :departure-hour-min (:departure-hour-min order)})
+            route-res (route-fn {:board board
+                                 :city city-norm
+                                 :from from-pt
+                                 :to to-pt
+                                 :vehicle veh
+                                 :truck-class truck-class
+                                 :departure-hour-min (:departure-hour-min order)
+                                 :time-bucket (if (= prof "vn_truck_ban") :peak-ban :open)})
+            enriched (rprom/attach-last-mile-promise base-quote route-res promise-policy city-norm)]
+        {:fit fit :route-res route-res :enriched enriched})
+      {:fit fit :route-res nil :enriched (assoc base-quote :last-mile-promise nil)})))
+
 (defn- run-city-demo! [ext-data board city-norm]
   (let [ban-area (ext-data/truck-ban-area-on ext-data city-norm "2026-07-05")
         slug (:city-slug ban-area)
@@ -196,37 +234,18 @@
         (let [cached (rcache/make-cached-router #(gh/route router %) {:key-mode :ward})
               orders (build-sample-orders ward-table city-norm)]
           (doseq [o orders]
-            (let [from-pt (raddr/ward->point ward-table (:from o))
-                  to-pt (raddr/ward->point ward-table (:to o))
-                  fit (vf/decide-vehicle board
-                                         (assoc o :in-ban-zone? (boolean (:in-ban-zone? to-pt))))
-                  last-mile-veh (or (:vehicle fit) :vehicle/truck)
-                  prof (gh/select-profile board
-                                          {:vehicle last-mile-veh
-                                           :city city-norm
-                                           :truck-class :light
-                                           :departure-hour-min (:departure-hour-min o)})
-                  route-res (rcache/route! cached
-                                           {:board board
-                                            :city city-norm
-                                            :from from-pt
-                                            :to to-pt
-                                            :vehicle last-mile-veh
-                                            :departure-hour-min (:departure-hour-min o)
-                                            :time-bucket (if (= prof "vn_truck_ban") :peak-ban :open)})
-                  enriched (rprom/attach-last-mile-promise
-                            {:order-id (:order-id o) :promised-date (:promised-date o)}
-                            route-res
-                            promise-policy)]
-              (println (format "  %-22s | gate=%-6s (%s) | route=%-13s profile=%-12s dist=%s | promised_date=%s | last_mile_p90=%s (p50=%s)"
+            (let [{:keys [fit route-res enriched]}
+                  (evaluate-sample-order #(rcache/route! cached %) ward-table board promise-policy city-norm o)]
+              (println (format "  %-22s | gate=%-6s (%s) | route=%-15s profile=%-12s dist=%s | promised_date=%s | last_mile_p90=%s (p50=%s)"
                                (:order-id o)
                                (name (:decision fit))
                                (name (:reason fit))
-                               (name (:status route-res))
-                               (:profile route-res)
-                               (if (= :ok (:status route-res))
-                                 (format "%.0fm" (double (:distance-m route-res)))
-                                 (format "snap=%.0fm" (double (or (:snap-distance-m route-res) 0.0))))
+                               (if route-res (name (:status route-res)) "skipped-flagged")
+                               (or (:profile route-res) "n/a")
+                               (cond
+                                 (nil? route-res) "n/a"
+                                 (= :ok (:status route-res)) (format "%.0fm" (double (:distance-m route-res)))
+                                 :else (format "snap=%.0fm" (double (or (:snap-distance-m route-res) 0.0))))
                                (:promised-date enriched)
                                (if-let [lm (:last-mile-promise enriched)]
                                  (format "%.1fmin" (double (:eta-min lm)))
