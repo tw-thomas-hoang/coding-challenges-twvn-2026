@@ -201,7 +201,7 @@ The promise percentile refines non-functional requirements into explicit reliabi
 
 - **Service Level Indicator (SLI)**: share of delivered last-mile parcels whose actual arrival time is `<= promised_eta_min` (`delivered_on_time / total_delivered`).
 - **Internal SLO and error budget**: the daily on-time target operations manages against. On a `1,000`-parcel hub-day, a `90%` SLO (`p90`) gives an error budget of `100` late parcels/day, and a `95%` SLO (`p95`) gives `50` late parcels/day. Exceeding the budget triggers operational action (re-calibrating buffers or flagging ban-window delays).
-- **Customer-facing SLA**: a looser commercial promise with explicit breach compensation. Below, we model an illustrative SLA at `promised_eta + 10 min` grace with a `15,000 VND` shipping-fee credit per breach (delegated illustrative figure; Thomas and Grace own any real SLA terms).
+- **Customer-facing SLA**: a looser commercial promise with explicit breach compensation. We use an SLA at `promised_eta + 10 min` grace with a `15,000 VND` shipping-fee credit per breach, beside the `p90` internal SLO; Thomas confirmed both on 2026-12-11.
 
 We evaluated `10,000` held-out synthetic Hanoi trips (`seed=42`) grounded in real GraphHopper central Hanoi base route durations (`ext.routing-demo`), calibrated on `10,000` separate training trips (`seed=101`). Explicit regime assumptions in `ext.routing-promise`: `normal` (`50%` of hub-day, log-normal median `1.28x`, sigma `0.18`, `+2.0 min` curb handover), `rush-hour` (`25%`, `1.78x`, sigma `0.26`, `+3.5 min`), `rain` (`15%`, `1.58x`, sigma `0.28`, `+5.0 min`), and `ban-window` (`10%`, `1.65x`, sigma `0.22`, `+11.5 min` detour/delay).
 

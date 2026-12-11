@@ -4,6 +4,8 @@ Started: 2026-12-10
 Branch: `coding-challenge-4/last_minute`
 Target: deepen routing and vehicle-fit extensions behind isolated `ext:*` commands without touching `core/`, `shell/`, ADRs, or the 1M baseline SHA-256 (`320e51cf...`).
 
+> **Update 2026-12-11:** Thomas confirmed every delegated default in this journal as recorded, together with the later run's defaults: `p90` internal SLO, SLA grace `10 min` and credit `15,000 VND`, per-city promise slope and buffer (Hà Nội `2.20x + 7.0 min`, Hồ Chí Minh City `2.05x + 8.1 min`), the split kept as a flag, and server-owned hold time. The entries below keep their original wording as the historical record.
+
 ## Delegated defaults (Thomas to confirm)
 
 All policy thresholds below are drawn from carrier and legal figures in `docs/extensions/vehicle-fit.md` and `docs/extensions/geography.md`. Every one is a **delegated default, Thomas to confirm**:

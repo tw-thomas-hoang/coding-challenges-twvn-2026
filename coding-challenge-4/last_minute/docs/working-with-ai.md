@@ -88,5 +88,5 @@ Mistake 7, found in this work: **the coordinator's first routing brief was too w
 
 - **Grace's workflow.** The coordinator does not have visibility into Grace's own AI setup, prompts, or checks. Grace will add her section here directly.
 - **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).
-- **Extension decisions.** The promise percentile and guarantee terms, the split trigger, the motorbike carry limit, the transfer buffer, and what happens when a destination hub is full are open for Thomas and Grace (see [the extensions index](extensions/README.md)).
+- **Split-delivery decisions.** The split stays a flag in the demo (confirmed by Thomas on 2026-12-11). If the split is ever built, its trigger, the transfer buffer, and what happens when a destination hub is full are still open for the team (see [split linehaul and last mile](extensions/split-linehaul-last-mile.md)).
 - **Demo-day log.** Record how the team uses AI during the 10-minute live rule change at the presentation.

@@ -28,12 +28,12 @@ Watch **vehicle-reassignment rate at pickup** (share of quoted orders that a rid
 
 Read vehicle names from `fees.json` and `capacity.json` rather than hardcoding two-way `if` checks across pricing. In the rebuilt `last_minute/src/`, `core.domain/wire->vehicle`, `shell.data/fees-schema` (`[:enum "motorbike" "truck"]`), and `core.dispatch/hub-slot` (`(if (= vehicle :vehicle/motorbike) :motorbike :truck)`) are the only three places that assume two vehicles (`observed` in `core/domain.clj`, `shell/data.clj`, and `core/dispatch.clj`). Replacing the `if` in `hub-slot` and `daily-capacity-g` with a map lookup by vehicle keyword costs `10–15` minutes (`estimate`) and adds zero dependencies. Leave `fees-schema` and `capacity.json` unchanged on day one so the judged baseline stays untouched.
 
-## Open questions for Thomas and Grace
+## Decisions confirmed by Thomas (2026-12-11)
 
 Two-leg split policy (truck linehaul plus motorbike last mile) is analysed separately in [split linehaul and last mile](split-linehaul-last-mile.md), and the minimal demo keeps only the two baseline vehicles (motorbike and truck) with no van tier or tour solver.
 
-- Where should Mini Delivery/works set the hard motorbike carry limit (`20 kg` vs `30 kg` vs `50 kg`)? National parcel carriers cap standard motorbike orders at `20 kg` (Giao Hàng Tiết Kiệm (GHTK) Express, Giao Hàng Nhanh (GHN) standard), while on-demand couriers set `30 kg` standard and `50–80 kg` bulky with surcharges (`opened`). Should dimensions (`50 × 40 × 50 cm` or Road Traffic Law overhang limits) also trigger an automatic upgrade to truck?
-- When a heavy parcel lands inside a truck-blocked alley (`2–6` heavy parcels per `120`-parcel hub-day in our prototype, `observed`), should the minimal gate reject it or flag it for curb-side handover at the alley entrance?
+- **Motorbike carry limit:** `20 kg` and `50 × 40 × 50 cm`, the standard tier of the national parcel carriers Giao Hàng Tiết Kiệm (GHTK) Express and Giao Hàng Nhanh (GHN). On-demand couriers allow `30 kg` standard and `50–80 kg` bulky with surcharges (`opened`); that remains the evidence for revisiting the limit.
+- **A heavy parcel inside a truck-blocked alley** (`2–6` such parcels per `120`-parcel hub-day in our prototype, `observed`): the gate flags it with an explicit reason rather than choosing curb-side handover or a split.
 
 ## What Vietnamese carriers and law publish
 
@@ -113,7 +113,7 @@ Per [ADR 0009](../decisions/0009-where-business-rules-live.md), storing the vehi
 
 To fit inside an 8-hour box alongside the dual-city routing demo, `src/last_minute/coding_challenge_4/ext/vehicle_fit.clj` implements only the two baseline vehicles (`:vehicle/motorbike` and `:vehicle/truck`) with no van tier, no tour solver, and no split-leg routing. It evaluates chargeable weight, actual weight, orientation-independent dimensions, road access (`:main` or `:alley`), city, departure hour/minute, ban-zone membership, and linehaul distance against dated JSON boards loaded from `data/ext/vehicle-fit-boards.json` via `ext.data/load-ext-data` and `core.temporal/board-on-or-before`. No city names or policy constants live in Clojure source.
 
-Delegated defaults in `data/ext/vehicle-fit-boards.json` (pending confirmation by Thomas and Grace):
+Defaults in `data/ext/vehicle-fit-boards.json`, confirmed by Thomas on 2026-12-11:
 
 - **Motorbike**: `<= 20,000 g` chargeable and actual weight, `<= 50 × 40 × 50 cm` dimensions, `<= 25 km` single-leg linehaul, allowed in alleys, exempt from truck bans.
 - **Truck**: `<= 5,000,000 g`, `<= 400 × 200 × 200 cm` on main roads; enforces dated municipal ban windows (`06/2013/QĐ-UBND` to `01/2026/QĐ-UBND` in Hà Nội; `23/2018/QĐ-UBND` to `23/2019/QĐ-UBND` in Hồ Chí Minh City).
@@ -121,7 +121,7 @@ Delegated defaults in `data/ext/vehicle-fit-boards.json` (pending confirmation b
 
 ### How the vehicle-fit limits were tuned
 
-Following David Sweet, *Experimentation for Engineers: From A/B testing to Bayesian optimization* (Manning, 2023; book claims below are `NotebookLM-reported, chapter not verified`), the motorbike carry-limit sweep separates a primary optimizing metric from safety guardrails (*Chapter 7: Managing business metrics*). `max_chargeable_g` and `max_dims_cm` control the split between motorbike and truck assignments, which moves total urban riding distance (the primary metric) alongside rider-safety and alley-reassignment risk (the guardrail metrics). We varied the motorbike cap across `20 kg`, `30 kg`, and `50 kg` on `120` seeded hub-day parcels (`seed=42`, `30%` in alleys) with Google OR-Tools `9.15` (`observed`). Raising the cap from `20 kg` to `30 kg` shifted only `3` parcels (`18` to `15` truck or split exceptions), whereas `50 kg` cut exceptions to `6` at the cost of rider overload risk. So we chose `20 kg` (`50 × 40 × 50 cm`, `25 km` max linehaul) as the conservative delegated default matching GHTK and GHN standard tiers, leaving the `20 kg` vs `30 kg` choice to Thomas and Grace.
+Following David Sweet, *Experimentation for Engineers: From A/B testing to Bayesian optimization* (Manning, 2023; book claims below are `NotebookLM-reported, chapter not verified`), the motorbike carry-limit sweep separates a primary optimizing metric from safety guardrails (*Chapter 7: Managing business metrics*). `max_chargeable_g` and `max_dims_cm` control the split between motorbike and truck assignments, which moves total urban riding distance (the primary metric) alongside rider-safety and alley-reassignment risk (the guardrail metrics). We varied the motorbike cap across `20 kg`, `30 kg`, and `50 kg` on `120` seeded hub-day parcels (`seed=42`, `30%` in alleys) with Google OR-Tools `9.15` (`observed`). Raising the cap from `20 kg` to `30 kg` shifted only `3` parcels (`18` to `15` truck or split exceptions), whereas `50 kg` cut exceptions to `6` at the cost of rider overload risk. So we proposed `20 kg` (`50 × 40 × 50 cm`, `25 km` max linehaul) as the conservative limit matching the GHTK and GHN standard tiers, and Thomas confirmed it on 2026-12-11.
 
 Still, an offline VRPTW simulation cannot stand in for a live hub pilot because historical or synthetic inputs lack real behavioral counterfactuals such as rider fatigue, curb loading time, and street-level alley refusals (*Chapter 1: Optimizing systems by experiment*). Confirm any cap increase above `20 kg` with a live pilot tracking pickup reassignment rate as a guardrail (*Chapter 8: Practical considerations*).
 

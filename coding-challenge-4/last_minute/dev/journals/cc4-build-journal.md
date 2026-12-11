@@ -2,6 +2,8 @@
 
 Real test-first (RED -> GREEN) log for commit slicing later.
 
+> **Update 2026-12-11:** Thomas confirmed the delegated policy defaults recorded below (including the `15`-minute hold). The entries keep their original wording as the historical record.
+
 ## Slice S0: Build skeleton and contract guards
 - **RED:** `mise exec -- clojure -M:test -m last-minute.coding-challenge-4.test-runner last-minute.coding-challenge-4.purity-contract-test`
   - Result: exit `1` (`2 failures, 0 errors`; `clj-kondo` did not report impure-clock rule before `.clj-kondo/config.edn` existed).
