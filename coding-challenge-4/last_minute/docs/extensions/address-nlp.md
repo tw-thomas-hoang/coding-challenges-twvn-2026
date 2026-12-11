@@ -8,7 +8,7 @@ Shops and buyers paste free-text Vietnamese addresses with `số nhà`, `ngõ`, 
 
 ## Recommendation and effort
 
-Use `deterministic-plus-llm-fallback` as an upstream parser adapter ahead of `core.normalize/parse-order`, keeping administrative prefix type (`P.` vs `Q.`) until disambiguation finishes. In our throwaway Python prototype across `28` messy Vietnamese addresses, the deterministic gazetteer ran at `15,261 addresses/s` and auto-accepted `67.9%` of cases at `100.0%` precision (`t = 0.85`, observed). Estimated build effort is `3–5` engineer-days (estimate).
+The built post-baseline extension uses a deterministic Clojure gazetteer (`ext.address-nlp`, exercised by `bb ext:story-demo`) with an optional local Python fallback via `libpython-clj`, `underthesea 9.5.0`, and `rapidfuzz 3.14.7` (`ext.address-nlp-python`, exercised by `bb test:address` and `bb ext:address-eval`). On the 42-case evaluation set (`data/ext/address-eval-set.json`), the hybrid path reaches `39/42` full-record matches and `34/34` (`100.0%`) precision on auto-accepted cases (`t = 0.85`, observed). Hosted LLM or human-queue fallback remains a future production option for addresses that fall below threshold; the earlier `28`-case Python prototype (`15,261 addresses/s`, `67.9%` auto-accepted at `100.0%` precision) is retained below as historical option analysis. Estimated build effort for a full production intake adapter with hosted/human fallback is `3–5` engineer-days (estimate).
 
 ## One metric to watch
 
@@ -39,20 +39,24 @@ Decision for Thomas and Grace: should this engine accept only structured master-
 
 ### Seam in the current design
 
+The free-text parser is **not** wired ahead of `./run.sh` today; it runs as an isolated extension behind `bb ext:story-demo` (deterministic gazetteer only) and `bb test:address` / `bb ext:address-eval` (deterministic + local Python fallback). If wired upstream of quoting in production, the boundary sits ahead of `core.normalize/parse-order`:
+
 ```
-raw address text ─(parser adapter)─> deterministic parser + gazetteer
-                                             │
-               ┌──────── confidence >= t ────┴──── confidence < t ────────┐
-               v                                                          v
-  core.normalize/parse-order (structured JSON)               LLM fallback or human queue
+raw address text ─(future upstream adapter)─> ext.address-nlp (deterministic Clojure)
+                                                    │
+                ┌─── confidence >= 0.85 ────────────┴─── confidence < 0.85 ─────────────┐
+                v                                                                        v
+  core.normalize/parse-order (structured JSON)        ext.address-nlp-python (local) -> future LLM/human queue
 ```
 
-Four existing boundaries keep the pricing core clean (`observed` in the reference implementation and ADRs):
+Four existing boundaries keep the pricing core clean (`observed` in the delivered `last_minute/` engine and ADRs):
 
-- The intake boundary in `core.normalize/parse-order` ([ADR 0002](../decisions/0002-domain-values.md)) turns raw JSON into typed domain orders and strips leading prefixes (`P.`, `Q.`, `TP.`).
-- The era multimethod `core.pricing/resolve-addresses` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)) dispatches on `:era/pre-merger` vs `:era/post-merger` and performs exact lookups in `mapping.csv`.
+- The intake boundary in `core.normalize/parse-order` and `core.normalize/parse-address` ([ADR 0002](../decisions/0002-domain-values.md)) turns raw JSON into typed domain orders and projects raw `{:province :district :ward}` fields without mutating names.
+- Name normalization (`core.normalize/normalize-name`, stripping leading prefixes such as `P.`, `Q.`, `TP.`) and era resolution run in `core.pricing`: `stage-provinces` normalizes provinces and private `stage-resolve-addresses` branches on boolean `post-merger?` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)) to perform exact lookups in `mapping.csv`.
 - Startup loading in `shell.data` ([ADR 0005](../decisions/0005-libraries-chosen-by-experiment.md)) reads and validates `provinces.json` and `mapping.csv` once with Malli schemas.
-- Line streaming in `shell.stream` reads one JSON line per order. Placing the address parser adapter ahead of `parse-order` leaves pricing, dispatch, and the `1,000,000`-order batch loop untouched.
+- Line streaming in `shell.stream` reads one JSON line per order. Placing a free-text parser adapter ahead of `parse-order` would leave pricing, dispatch, and the `1,000,000`-order batch loop untouched.
+
+**Known limitation (`ext.address-nlp` startup index):** `load-gazetteer` currently seeds ward-only rows from `data/ext/wards.csv` into every known district of the same city, so a conflicting `(district, ward)` pair whose ward appears in `wards.csv` can match deterministically without verifying district membership from `mapping.csv` (inferred from source inspection).
 
 ### Options and forces
 

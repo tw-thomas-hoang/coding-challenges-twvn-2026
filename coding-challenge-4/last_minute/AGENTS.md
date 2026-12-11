@@ -25,7 +25,7 @@ Follow only the record that governs your task:
 - [ADR 0007: From 1,000,000 to 20,000,000 orders](docs/decisions/0007-from-1m-to-20m-orders.md): follow for the scale-question answer; the submitted engine stays single-process.
 - [ADR 0008: Linking decisions, experiments, and scratchpads](docs/decisions/0008-linking-decisions-experiments-and-scratchpads.md): follow before editing docs for two-way ADR-experiment links, pre-registration honesty, and publication-scan rules.
 - [ADR 0009: Where business rules live](docs/decisions/0009-where-business-rules-live.md): follow when comparing Extensible Data Notation (EDN) policy tables against external rule engines for post-submission extensions.
-- [Future business extensions](docs/extensions/README.md): follow for the seven post-submission proposals and day-one boundaries.
+- [Future business extensions](docs/extensions/README.md): follow for the built post-baseline extensions, documented future proposals, and day-one boundaries.
 - [Experiment records](docs/experiments/) and [runnable spikes](dev/spikes/): follow when verifying a number, workload, or benchmark cited by an ADR. Spikes are tests of ideas and belong beside their explaining experiment records.
 
 ## Core architectural guards
@@ -39,6 +39,7 @@ Every guard below is a normative requirement for the engine and its docs:
 - Verify book or article claims against original passages, or keep their limited evidence label (`chapter not verified`, `reported`, `inferred`). Never fabricate test-driven development (TDD) or pre-registration history; if criteria were written after a run, state that plainly ([ADR 0008](docs/decisions/0008-linking-decisions-experiments-and-scratchpads.md)).
 - Keep the repository public-safe: no employer names, private hosts, personal paths, or secrets in any file.
 - **Clojure docstrings and comments (all `core/`, `shell/`, and `ext/` namespaces):** Follow `w-thomas` (`engineer-in-code` register) and idiomatic Clojure doc style (baselines: [domain.clj](src/last_minute/coding_challenge_4/core/domain.clj) and [temporal.clj](src/last_minute/coding_challenge_4/core/temporal.clj)). Lead docstrings with what the function returns or does, naming exact args, shapes, units, `nil` behavior, side effects, and caller obligations. Namespace docs explain ownership and boundaries, and shared data shapes live at their definitions instead of repeating in callers. Comments state non-obvious intent, invariants, or trade-offs without restating the code or making unmeasured runtime claims.
+- **Tool and deployment proportionality ([Architectural drivers](docs/drivers.md)):** Apply two criteria to every tool or deployment choice: (1) pick the most primitive prebuilt tool that works for the task, pinned through `mise` with zero changes to the system toolchain; (2) verify that a top professional would trust it at 20,000,000 orders at peak without heavy operational burden. Past reviews penalized over-built tooling and out-of-scope infrastructure, so keep tooling proportional to the brief and label peak multipliers or requests-per-order ratios as `inferred` until measured.
 
 ## How controls work here
 

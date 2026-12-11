@@ -40,6 +40,7 @@ Define these helpers from the current `last_minute/` directory for the tables:
 export SPIKE="$PWD/dev/spikes/http-server-interrogation"
 export P=18080
 ac() { P="$P" bash "$SPIKE/rerun.sh" eval "$@"; }
+ac_client() { P="$P" bash "$SPIKE/rerun.sh" client-eval "$@"; }
 life() { P="$P" bash "$SPIKE/rerun.sh" life "$1"; }
 inprocess() { P="$P" bash "$SPIKE/rerun.sh" inprocess "$1"; }
 ```
@@ -117,7 +118,7 @@ ac '(ac-harness/-main "burst" "512" "1" ":post")' \
 
 To match historical trial counts, use the arguments in the full report, such as `expiry-race 300`, `dup-hold 16`, or `release-race 200`. Do not expect the same counts. The historical report records 7 of 300, 18 of 300, and 72 of 199 valid expiry trials; the first batch excluded one contaminated trial. The coordinator's release sample was 22 of 50. Fixed counts are observations, not golden outputs.
 
-The original bare-JDK queue control is available as `control-serve` and `control-burst`. Start `ac '(ac-harness/-main "control-serve" "18081" "300")'` in its own terminal, then run `ac '(ac-harness/-main "control-burst" "16" "1")' -J-Dac.port=18081` with `P=18081` as well. Stop the control process with Ctrl-C. For keep-alive classification, `ac '(ac-harness/-main "keepalive" "16" "1" "0")'` is a small control; the report's 4000-client run is not smoke. No new JFR recording or full hold-scan scaling measurement is claimed here.
+The original bare-JDK queue control is available as `control-serve` and `control-burst`. Use `ac_client` (which skips launching the historical application server on `P`) so the two listeners do not collide on port `18081`: start `P=18081 ac_client '(ac-harness/-main "control-serve" "18081" "300")'` in one terminal, then run `P=18081 ac_client '(ac-harness/-main "control-burst" "16" "1")'` in a second terminal. Stop the control process with Ctrl-C. For keep-alive classification, `ac '(ac-harness/-main "keepalive" "16" "1" "0")'` is a small control; the report's 4000-client run is not smoke. No new JFR recording or full hold-scan scaling measurement is claimed here.
 
 ## Stop and retain useful output
 

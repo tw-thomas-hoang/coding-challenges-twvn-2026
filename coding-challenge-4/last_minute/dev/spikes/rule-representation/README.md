@@ -14,14 +14,23 @@
 
 ## Commands to rerun
 
-Run every command from `coding-challenge-4/last-minute_thomas-grace/` (which provides `mise.toml` with OpenJDK `21` and Clojure `1.12.7`, plus `deps.edn` and `src/delivery/`). Override `CC4_LOAD_DATA` or `CC4_ORDERS_GZ` if your `load/` folder lives elsewhere.
+These prototypes depend on the `delivery.*` namespaces from the first prototype, kept in Git history at commit `8179b68` (which provides `mise.toml` with OpenJDK `21` and Clojure `1.12.7`, plus `deps.edn` and `src/delivery/`). Run the setup below from `coding-challenge-4/last_minute/` to check out commit `8179b68` into a temporary Git worktree, locate its prototype directory, and combine it with the current spike files:
 
-If that prototype folder is not in your working tree, restore it from the commit that added it ("add the first prototype of the quote engine") with `git worktree add <dir> <commit>`, then run the commands from `<dir>/coding-challenge-4/last-minute_thomas-grace/`.
+```bash
+SPIKE_ROOT="$PWD/dev/spikes/rule-representation"
+LOAD_DIR="$(cd ../load && pwd)"
+PROTO_WT=$(mktemp -d "${TMPDIR:-/tmp}/cc4-proto-8179b68.XXXXXX")
+git worktree add --detach "$PROTO_WT" 8179b68
+PROTO_DIR=$(dirname "$(find "$PROTO_WT/coding-challenge-4" -maxdepth 2 -name deps.edn | head -n 1)")
+cd "$PROTO_DIR"
+```
+
+Override `CC4_LOAD_DATA` or `CC4_ORDERS_GZ` if your `load/` folder lives elsewhere. When finished, remove the temporary worktree from the repository root with `git worktree remove --force "$PROTO_WT"`.
 
 ### 1. Capacity hold: 4-level test suite and 100k slice benchmark
 
 ```bash
-SPIKE="../last_minute/dev/spikes/rule-representation/capacity-hold"
+SPIKE="$SPIKE_ROOT/capacity-hold"
 DEPS="{:paths [\"src\" \"$SPIKE/src\" \"$SPIKE/test\"] :deps {com.fulcrologic/statecharts {:mvn/version \"1.4.0\"} org.clojure/test.check {:mvn/version \"1.1.1\"}}}"
 
 mise exec -- clojure -Sdeps "$DEPS" -M -e "(require 'clojure.test 'ch.suite-test) (clojure.test/run-tests 'ch.suite-test)"
@@ -31,25 +40,25 @@ mise exec -- clojure -Sdeps "$DEPS" -M -e "(require 'ch.bench) (ch.bench/run-all
 ### 2. Price lock, pickup cut-off, and capacity calendar: test suite, 100k benchmark, and rule-add rehearsal
 
 ```bash
-SPIKE="../last_minute/dev/spikes/rule-representation/time-and-calendar"
+SPIKE="$SPIKE_ROOT/time-and-calendar"
 DEPS="{:paths [\"src\" \"$SPIKE/src\" \"$SPIKE/test\"] :deps {net.sekao/odoyle-rules {:mvn/version \"1.3.1\"}}}"
 
-mise exec -- clojure -Sdeps "$DEPS" -M -m proto.test-suite "$SPIKE/src" "../load/orders-1m.jsonl.gz"
+mise exec -- clojure -Sdeps "$DEPS" -M -m proto.test-suite "$SPIKE/src" "$LOAD_DIR/orders-1m.jsonl.gz"
 mise exec -- clojure -Sdeps "$DEPS" -M -m proto.rehearse-rule-add
 ```
 
 ### 3. Late fuel-board correction: 4-level test suite and 100k slice benchmark
 
 ```bash
-SPIKE="../last_minute/dev/spikes/rule-representation/late-board"
+SPIKE="$SPIKE_ROOT/late-board"
 DEPS="{:paths [\"src\" \"$SPIKE/src\"] :deps {net.sekao/odoyle-rules {:mvn/version \"1.3.1\"}}}"
 
-mise exec -- clojure -Sdeps "$DEPS" -M -m proto.test-suite "../load/data" "../load/orders-1m.jsonl.gz" "$SPIKE/src/proto"
+mise exec -- clojure -Sdeps "$DEPS" -M -m proto.test-suite "$LOAD_DIR/data" "$LOAD_DIR/orders-1m.jsonl.gz" "$SPIKE/src/proto"
 ```
 
 ### 4. Disabled-policy 1,000,000-order SHA-256 verification
 
 ```bash
-SPIKE="../last_minute/dev/spikes/rule-representation"
-mise exec -- clojure -Sdeps "{:paths [\"src\" \"$SPIKE/time-and-calendar/src\"]}" -M "$SPIKE/verify_1m_disabled.clj"
+CC4_LOAD_DATA="$LOAD_DIR/data" CC4_ORDERS_GZ="$LOAD_DIR/orders-1m.jsonl.gz" \
+  mise exec -- clojure -Sdeps "{:paths [\"src\" \"$SPIKE_ROOT/time-and-calendar/src\"]}" -M "$SPIKE_ROOT/verify_1m_disabled.clj"
 ```

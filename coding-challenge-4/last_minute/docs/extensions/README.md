@@ -9,7 +9,7 @@
 | [Vietnamese address parsing](address-nlp.md) | Built (`ext.address-nlp`, `bb test:address`) | Paid commercial address APIs and hosted LLMs |
 | [Real geography and truck bans](geography.md) | Built (`ext.routing-graphhopper`, `bb test:routing`) | Commercial map APIs and hardcoded city polygons |
 | [Vehicle fit](vehicle-fit.md) (motorbike + truck only) | Built (`ext.vehicle-fit`) | Third `van` tier and unverified core hub-slot coupling |
-| [Promise accuracy](promise-accuracy.md) (per-city `p90` calibration) | Built (`ext.routing-promise`) | Uncalibrated single-multiplier ETAs on short urban legs |
+| [Promise accuracy](promise-accuracy.md) (minute-level synthetic calibration built; nightly lane learning future) | Partial: minute-level `p90` last-mile calibration built (`ext.routing-promise`, `data/ext/promise-policy.json`); nightly delivery-outcome learning and `transit-days.json` publication remain future proposals | Uncalibrated single-multiplier ETAs on short urban legs (synthetic calibration only; not operational outcome feedback) |
 | [Capacity holds](capacity-hold.md) (Ring/reitit/Muuntaja on Jetty 12) | Built (`ext.capacity-hold`, `ext.http-ring`, `bb test:http`) | Legacy JDK `HttpServer` (10/18 contract pass, client hangs on `AssertionError`, OOM on unbounded bodies) |
 | [Split linehaul and last mile](split-linehaul-last-mile.md) | Documented design/future proposal | Multi-leg destination-hub capacity accounting that breaks the single-hub pickup model |
 | [Price-lock window](price-lock-window.md) | Documented design/future proposal | Edge signing secrets, key rotation, and coupled price+capacity locks |
@@ -20,9 +20,9 @@
 
 The challenge engine makes a tight, deterministic promise. Given a judge-supplied seven-file data folder ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)), structured JSON orders with exact whole-number weights ([ADR 0005](../decisions/0005-libraries-chosen-by-experiment.md)), and a single arrival-ordered writer ([ADR 0006](../decisions/0006-one-writer-and-ordered-output.md)), the engine quotes 1,000,000 orders well inside 60 seconds without ever reading the system clock ([ADR 0004](../decisions/0004-contracts-for-agent-edited-code.md)).
 
-Real parcel operations immediately push past four boundaries that the brief keeps static: merchants paste messy free-text addresses instead of clean master-data rows, urban streets block trucks during rush hour, checkout creates a time gap between quoting and payment where hubs fill or boards shift, and promised transit days drift during storms unless actual delivery dates feed back into the tables. The eight proposals below trace those pressures across three connected arcs.
+Real parcel operations immediately push past four boundaries that the brief keeps static: merchants paste messy free-text addresses instead of clean master-data rows, urban streets block trucks during rush hour, checkout creates a time gap between quoting and payment where hubs fill or boards shift, and promised transit days drift during storms unless actual delivery dates feed back into the tables. The nine rows above (five built or partially built extensions and four documented future proposals) trace those pressures across three connected arcs.
 
-## How the eight proposals connect
+## How the extensions and proposals connect
 
 ### 1. From messy merchant input to real urban streets
 
@@ -37,7 +37,7 @@ Structured addresses are the prerequisite for every downstream calculation. When
 
 The submitted engine reserves hub weight permanently on arrival and assumes fuel and capacity boards never change mid-run. Four proposals relax those two assumptions together, and their policies interact directly:
 
-- Start with [capacity holds](capacity-hold.md) when checkout must reserve scarce hub space for `N` minutes before payment. Because valid next actions depend on lifecycle state (`requested`, `held`, `booked`, `expired`, `released`), holds form a state machine rather than a stateless table, backed by an append-only write-ahead log (WAL) and per-hub `atom` or `dosync` refs.
+- Start with [capacity holds](capacity-hold.md) when checkout must reserve scarce hub space for `N` minutes before payment. Because valid next actions depend on lifecycle state (`requested`, `held`, `booked`, `expired`, `released`), holds form a state machine rather than a stateless table. The current Jetty 12 HTTP adapter (`ext.http-ring`) keeps volatile per-hub atoms in memory (`X-Hold-Durability: volatile-in-memory`) and does not persist or replay a write-ahead log (WAL); the append-only WAL and `dosync` ref designs live in the standalone `ext.capacity-hold` helpers and the historical prototype (`dev/spikes/rule-representation/capacity-hold/`) as future durability options.
 - Follow with [price-lock window](price-lock-window.md) when a shopper expects their cart quote to stay frozen through checkout even if a fuel board changes. It pairs a stateless decision table with a signed edge token, and raises a coupled product decision: whether a price lock freezes money only or must also reserve hub space via [capacity holds](capacity-hold.md).
 - Read [pickup cut-off and capacity calendar](pickup-cutoff-and-capacity-calendar.md) for time-of-day and holiday boundaries. Rolling post-cut-off orders (`17:00`) to `first-eligible-day` and layering Tết or typhoon closures over `board-on-or-before` shifts which pickup day a hold reserves and which fuel date a locked quote references.
 - Read [late fuel-board correction](late-board-correction.md) for what happens when a regulator or supplier backdates a fuel board after quotes were issued or locked. Adding a 2D `(effective_from, published_at)` board log lets the engine reproduce the original quote and decide between honouring it, issuing a credit or debit note, or waiving small deltas.

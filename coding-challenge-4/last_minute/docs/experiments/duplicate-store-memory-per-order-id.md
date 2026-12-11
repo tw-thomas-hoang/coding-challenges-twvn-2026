@@ -20,7 +20,7 @@ This experiment measures how much live heap the prototype holds after it process
 
 ## Setup
 
-- Machine: Apple Silicon laptop, 18 cores (reported in the earlier experiments). Prototype `last-minute_thomas-grace`, OpenJDK `21.0.2`, default JVM options (observed).
+- Machine: Apple Silicon laptop, 18 cores (reported in the earlier experiments). The first prototype, kept in Git history at commit `8179b68`, OpenJDK `21.0.2`, default JVM options (observed).
 - Input: `load/orders-1m.jsonl` (1,000,000 lines, `950,116` unique `order_id` values, counted with a short script). Standard output went to `/dev/null`.
 - The prototype keeps each first reply in a `HashMap` and used hub weight in a second map (opened: `stores.clj`). The measurement includes both maps and any other heap growth. It does not isolate the duplicate store.
 

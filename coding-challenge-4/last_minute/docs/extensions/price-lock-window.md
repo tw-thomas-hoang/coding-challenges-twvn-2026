@@ -42,7 +42,7 @@ Decision for Thomas and Grace: should quotes stay indicative until booking (the 
 
 The price-lock policy is a stateless decision table mapping `(request-time vs expires-at, fuel-changed?, expired-policy)` to `honour`, `re-quote`, or `reject`. None of the three time/calendar policies justifies a forward-chaining rule engine under developer-owned Git rules.
 
-Four boundaries make this cheap to add later. Quote evaluation stays pure in `delivery.core.pricing/evaluate-order` (`observed`). Dates stay clock-free in `delivery.core.temporal` ([ADR 0004](../decisions/0004-contracts-for-agent-edited-code.md)). Deduplication sits behind `SeenOrders` in `last-minute.coding-challenge-4.core.dispatch-state` ([ADR 0006](../decisions/0006-one-writer-and-ordered-output.md)), and `delivery.core.trace` already records `fuel_board_date`, `base`, `surcharge`, and `total` (`observed`).
+Four boundaries make this cheap to add later. Quote evaluation stays pure in `last-minute.coding-challenge-4.core.pricing/evaluate-order` (`observed`). Dates stay clock-free in `last-minute.coding-challenge-4.core.temporal` ([ADR 0004](../decisions/0004-contracts-for-agent-edited-code.md)). Deduplication sits behind `SeenOrders` in `last-minute.coding-challenge-4.core.dispatch-state` ([ADR 0006](../decisions/0006-one-writer-and-ordered-output.md)), and trace assembly in `core.dispatch` / `shell.stream` already records `fuel_board_date`, `base`, `surcharge`, and `total` (`observed`).
 
 ### Four-level test list and architectural constraints
 

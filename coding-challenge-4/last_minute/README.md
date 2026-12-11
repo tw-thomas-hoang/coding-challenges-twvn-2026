@@ -1,101 +1,148 @@
 # `last_minute`: coding challenge 4
 
-The `last_minute/` directory holds our Clojure rebuild of the coding challenge 4 quote engine under namespace root `last-minute.coding-challenge-4`, alongside its architecture decisions, experiment records, runnable spikes, and Babashka verification tasks.
+The `last_minute/` directory holds the Clojure implementation of the coding challenge 4 quote engine (`last-minute.coding-challenge-4`) alongside isolated post-baseline extension demonstrations, architecture decision records (ADRs), experiment records, runnable spikes, and Babashka checks.
 
-## Build status and how to run the engine
+The baseline engine clears all 19 worked-example blocks (22 orders) and quotes 1,000,000 orders in under 10 seconds on OpenJDK 25.0.2 with per-line stdout flushing and byte-identical SHA-256 parity (`320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`) against the independent Python oracle.
 
-The baseline engine (`src/last_minute/coding_challenge_4/`) clears all 19 worked-example blocks (22 orders) and quotes 1,000,000 orders in `9.39 s` on OpenJDK 25.0.2 with per-line stdout flushing and byte-identical SHA-256 parity against the independent Python oracle.
+## Run the judged engine
 
-With `mise` installed, run one-time setup first so toolchain downloads and uberjar compilation stay outside the 60-second quoting timer ([ADR 0001](docs/decisions/0001-language-runtime-and-delivery.md)):
+With `mise` installed, run one-time setup first from `coding-challenges-twvn-2026/coding-challenge-4/last_minute/` so toolchain downloads and uberjar compilation stay outside the 60-second quoting timer ([ADR 0001](docs/decisions/0001-language-runtime-and-delivery.md)):
 
 ```bash
 ./run.sh --setup-only
 ./run.sh ../data < orders.jsonl
 ```
 
-If you omit the data-folder argument, `./run.sh` reads `./data` relative to your current working directory. Pass `--trace stderr` or `--trace <path>` for explain-a-quote JSONL output while keeping stdout byte-identical.
+If you omit the data-folder argument, the launcher reads `./data` relative to your current working directory. Pass `--trace stderr` or `--trace <path>` for explain-a-quote JSON Lines (JSONL) output while keeping stdout byte-identical. For a step-by-step cold-clone walkthrough (including map slices, Python setup, and current extension verification), follow [docs/reproduce.md](docs/reproduce.md).
 
-## How to run the tests and checks
+## System architecture: one repository, two kinds of entry point
 
-Run all tasks from `coding-challenges-twvn-2026/coding-challenge-4/last_minute/` via `mise` (pinned in [mise.toml](mise.toml) and [bb.edn](bb.edn)):
+The repository contains two kinds of executable entry point: the judged `./run.sh` streaming pipeline and four separate `bb ext:*` demonstration entry points. The judged pipeline never imports or calls any `ext.*` namespace. Still, the extensions reuse shared read-only data (`../data`, `data/ext/`) and selected pure helpers (`core.normalize`, `core.temporal`, `shell.data`), while staying outside `./run.sh` so no single parcel flows from free-text address intake through baseline booking.
 
-| Task | What it checks | Known limits |
-| --- | --- | --- |
-| `mise exec -- bb check:engine` | Runs `clj-kondo` clock/I/O purity lint and all Clojure tests with Malli instrumentation and reflection-warning-as-error | Does not run the 1M load benchmark |
-| `mise exec -- bb test:worked-examples` | Runs all 19 blocks (22 orders) of `../examples/worked-examples.json` through `./run.sh` from empty hubs | Covers the 22 official cases only |
-| `mise exec -- bb bench:load --with-oracle` | Streams `1,000,000` orders through `./run.sh`, checks `< 60.0 s`, and diffs against the independent Python oracle | Offline acceptance check; keep out of inner edit loops |
-| `mise exec -- bb check:docs` | Checks relative links in `docs/**/*.md`, `README.md`, and `AGENTS.md`, two-way ADR-experiment links, experiment structure, and `#heading` anchors | Current docs contain `0` heading anchors, so the anchor check guards future links |
-| `mise exec -- bb test:checks` | Runs seeded valid, broken, and secret-redaction fixtures in `$TMPDIR` against the Babashka checks | Verifies script behaviour, not repository content |
-| `mise exec -- bb check:public-safe` | Scans generic local-path prefixes plus the external private denylist (`$CC4_DENYLIST` or `$HOME/.config/cc4/denylist.txt`) | Fails loudly with exit `2` when the denylist is missing; matched text is redacted to `file:line` |
-| `mise exec -- bb check:public-safe-generic` | Scans generic local-path prefixes only | Partial check; skips the private denylist |
-
-## Engine architecture and five-stop source tour
-
-**Baseline execution and state flow (`last_minute/` runtime):**
+**System entry points, data boundaries, and state ownership (`last_minute/`, container/component level):**
 
 ```mermaid
 flowchart LR
-  stdin["JSONL on stdin"] -->|"read-json-line (:bigdecimals true)"| stream["shell.stream"]
-  data["7 data files"] -->|"load-rules (Malli + CSV checks)"| cli["shell.cli"]
-  cli -->|"passes immutable rules"| stream
-  stream -->|"parse-order"| norm["core.normalize"]
-  norm -->|"dispatch-order!"| disp["core.dispatch"]
-  disp <-->|"lookup / record"| state["core.dispatch-state (HubCapacityBook, SeenOrders)"]
-  disp -->|"evaluate-order (8 stages)"| pricing["core.pricing"]
-  pricing -->|"board-on-or-before"| temp["core.temporal"]
-  pricing -->|"lazy ConcurrentHashMap cache"| routes["core.routes"]
-  stream -->|"ordered JSON + flush-per-line"| stdout["JSONL on stdout"]
+  subgraph judged["Judged entry point (./run.sh)"]
+    stdin["JSONL on stdin"] -->|"streams lines"| stream["shell.cli + shell.stream"]
+    stream -->|"parses & prices"| core["core.normalize + core.pricing + core.routes"]
+    core -->|"allocates & deduplicates"| disp["core.dispatch"]
+    disp -->|"mutates run-local state"| dstate["core.dispatch-state (HubCapacityBook, SeenOrders)"]
+    stream -->|"flushes ordered JSONL"| stdout["JSONL on stdout"]
+  end
+
+  subgraph shared["Read-only datasets & shared pure helpers"]
+    jdata["Judge data (../data: 7 files)"]
+    edata["Extension data (data/ext/)"]
+    osm["OSM slices (.map-cache/*.osm.pbf)"]
+    helpers["core.normalize + core.temporal + shell.data"]
+  end
+
+  subgraph exts["Isolated extension entry points (bb ext:*, never called by ./run.sh)"]
+    http["bb ext:serve / ext:demo (ext.http-ring + ext.capacity-hold)"]
+    hstate["Volatile per-hub atoms (Jetty 12)"]
+    route["bb ext:routing-demo (ext.vehicle-fit + GraphHopper + ext.routing-promise)"]
+    rcache["In-process ward route cache"]
+    addr["bb ext:address-eval (ext.address-nlp + libpython-clj)"]
+    story["bb ext:story-demo (5 independent demonstration acts)"]
+  end
+
+  jdata -->|"loaded once at startup"| stream
+  jdata -.->|"reads rules"| http
+  jdata -.->|"reads provinces & mapping"| addr
+  edata -.->|"reads boards, wards, policy"| route
+  edata -.->|"reads wards, aliases, eval set"| addr
+  osm -.->|"reads street graph"| route
+  helpers -.->|"reused by"| http
+  helpers -.->|"reused by"| route
+  helpers -.->|"reused by"| addr
+  http -->|"mutates volatile holds"| hstate
+  route -->|"caches ward routes"| rcache
+  story -->|"runs 5 separate demos"| addr
+  story -->|"runs optional OSM demo"| route
+  story -->|"runs ephemeral Jetty race"| http
 ```
 
-Not shown: optional `--trace` JSONL output and the isolated `ext.*` HTTP capacity-hold demo (volatile in-memory per-hub atoms, separate from `./run.sh`).
+Line grammar: solid arrows (`-->`) mark live runtime calls or state mutations; dashed arrows (`-.->`) mark read-only datasets or pure core helpers reused without runtime coupling to `./run.sh`.
 
-For a senior JVM engineer reading the Clojure source for the first time, follow these five stops in order:
+Not shown: optional `--trace` JSONL output from `./run.sh`, standalone non-HTTP write-ahead log (WAL) helpers in `ext.capacity-hold`, historical spikes under `dev/spikes/`, and the four unbuilt future proposals in [docs/extensions/README.md](docs/extensions/README.md).
 
-1. [cli.clj](src/last_minute/coding_challenge_4/shell/cli.clj) and [data.clj](src/last_minute/coding_challenge_4/shell/data.clj) for CLI entry, startup validation, and eager CSV loading.
-2. [domain.clj](src/last_minute/coding_challenge_4/core/domain.clj) and [normalize.clj](src/last_minute/coding_challenge_4/core/normalize.clj) for checked value records, `:post` contracts, and exact whole-number JSON intake.
-3. [temporal.clj](src/last_minute/coding_challenge_4/core/temporal.clj) and [routes.clj](src/last_minute/coding_challenge_4/core/routes.clj) for `board-on-or-before` binary search and memoized shortest-path routing.
-4. [pricing.clj](src/last_minute/coding_challenge_4/core/pricing.clj) for the flat 8-stage validation and pricing pipeline (`evaluation-stages`).
-5. [dispatch_state.clj](src/last_minute/coding_challenge_4/core/dispatch_state.clj), [dispatch.clj](src/last_minute/coding_challenge_4/core/dispatch.clj), and [stream.clj](src/last_minute/coding_challenge_4/shell/stream.clj) for single-writer hub booking, deduplication, and per-line stdout flushing.
+### Entry-point ownership table
 
-## Post-baseline extensions: one-command story
+| Command | What runs | State it owns | What the judge runs |
+| --- | --- | --- | --- |
+| `./run.sh [data-dir]` | `shell.cli` streams through `shell.stream`, `core.normalize`, `core.pricing`, `core.routes`, and `core.dispatch` over stdin/stdout JSONL | Run-local `HubCapacityBook`, `SeenOrders`, and lazy route cache in one JVM process | Yes (official judged entry point) |
+| `mise exec -- bb ext:story-demo` | Five separate acts in `ext.story-demo`: deterministic addresses, vehicle-fit plus optional OSM street route, fixed-6-minute city promise demo, temporary loopback Jetty race, temporary JSON rule-change reload | Ephemeral Jetty atoms and temp JSON copy created and torn down during the run | No (five-act demonstration; acts do not chain one parcel) |
+| `mise exec -- bb ext:serve [port]` / `bb ext:demo` | Loopback Ring + reitit + Muuntaja on Jetty 12 (`ext.http-ring` + `ext.capacity-hold`) with server-owned monotonic clock | Volatile in-memory per-`[vehicle hub]` atoms (`X-Hold-Durability: volatile-in-memory`); no baseline booking or WAL persistence | No (isolated HTTP hold demonstration) |
+| `mise exec -- bb ext:routing-demo` | `ext.routing-demo`: vehicle-fit gate, GraphHopper 11.1 routing over `.map-cache/`, ward cache benchmark, city-calibrated `p90` promises, and synthetic SLO/SLA simulation | Local GraphHopper graph cache under `.map-cache/gh-cache/` and in-process ward route cache | No (isolated routing and promise demonstration) |
+| `mise exec -- bb ext:address-eval` | `ext.address-nlp` deterministic Clojure gazetteer plus `ext.address-nlp-python` (`libpython-clj`, `underthesea`, `rapidfuzz`) on 42 labelled addresses | Isolated Python venv `.venv-address-nlp/` | No (isolated free-text address evaluation) |
 
-Beyond the judged `./run.sh` baseline, five isolated extensions ground the pickup-side quote engine in Vietnamese operations using free data only. They rely on OpenStreetMap extracts, municipal truck-ban decisions, carrier limits, and open natural language processing (NLP) libraries. Every extension keeps the engine's five invariants intact: no hub-day over-allocation, clock-free core, determinism, data-driven rules, and byte-identical `./run.sh` output. Extension dependencies live strictly in `deps.edn` aliases (`:ext-http`, `:ext-routing`, `:ext-address-nlp`).
+For HTTP load-testing tools and their pinned versions, see the load-study spike in [dev/spikes/http-load-and-replicas/](dev/spikes/http-load-and-replicas/) and [docs/experiments/http-load-and-replicas.md](docs/experiments/http-load-and-replicas.md). Every tool and deployment choice here follows two criteria recorded in [docs/drivers.md](docs/drivers.md). First, pick the most primitive prebuilt tool that works and pins through `mise` without changing the system toolchain. Second, confirm a top professional would trust the production counterpart at 20,000,000 orders at peak without heavy operational burden (for example, the load study pins Caddy locally via `mise`'s `aqua` backend while naming nginx or HAProxy as the Linux production norm, and avoids closed-model generators when constant arrival rate is required).
 
-Run the entire five-act story in one command (about 5 seconds, explainable in 5 minutes):
+## How the engine handles merger dates and scale
 
-```bash
-mise exec -- bb ext:story-demo
-```
+The challenge brief ([../README.md](../README.md)) asks every submission to explain Vietnam's administrative merger handling and how the design scales from 1,000,000 to 20,000,000 orders.
 
-The command walks through five acts in order:
+The pricing pipeline splits date resolution along two axes ([core/pricing.clj](src/last_minute/coding_challenge_4/core/pricing.clj)). First, the order date (`created_at`) fixes the address era (pre-merger 3-level province/district/ward versus post-merger 2-level province/ward), lane, fuel board, base fee, fuel surcharge, and distance-rule activation (`roads.json` effective date). Second, the pickup date (`pickup_date`) selects the daily hub capacity board (`capacity.json`) and, when a pre-merger motorbike order slips onto or past the merger date, maps its pickup hub to the merged province (`hub-name-for-day`). So a slipped pre-merger order consumes capacity from the merged hub while preserving its original pre-merger lane, base fee, surcharge, and total.
 
-1. **Messy Vietnamese addresses:** parses raw alley and abbreviated addresses while redacting personally identifiable information (PII) via the deterministic gazetteer (`ext.address-nlp`, optional Python fallback via `mise exec -- bb ext:address-eval`).
-2. **Hà Nội and Hồ Chí Minh City wards, motorbike limits, and truck bans:** evaluates dated `data/ext/vehicle-fit-boards.json` (`20 kg` and `50 x 40 x 50 cm` motorbike cap, Hà Nội `01/2026/QĐ-UBND` and Hồ Chí Minh City `23/2019/QĐ-UBND` ban windows) and routes over cached OpenStreetMap extracts with GraphHopper `11.1` and a `50 m` snap guard (`truck@07:30=snap-rejected` is expected during peak ban hours; if `.map-cache/` has no extracts, live routing is skipped until you run `mise exec -- bb ext:fetch-osm`).
-3. **Delivery-promise target:** applies per-city joint-tuned `p90` last-mile models from `data/ext/promise-policy.json` (Hà Nội `2.20x + 7.0 min`, Hồ Chí Minh City `2.05x + 8.1 min`, beside the `1.45x + 11.2 min` control) with a `10`-minute Service Level Agreement (SLA) grace window and `15,000 VND` credit.
-4. **Hardened capacity holds over Jetty 12:** runs a 16-shop concurrent last-room race over Ring + reitit + Muuntaja on Jetty 12 (`ext.http-ring`, virtual threads, shell-owned monotonic server clock, O(1) active-hold indexes, `X-Hold-Durability: volatile-in-memory`) and proves four adversarial invariants live (future caller clock ignored, non-canonical date rejected `400`, mismatched `hold_id` reuse rejected `409`, unknown release rejected `404`).
-5. **Live rule-change rehearsal:** raises the motorbike weight cap from `20 kg` to `30 kg` in a temporary JSON copy and reloads with zero code edits, flipping a `25 kg` parcel from truck to motorbike.
+For scaling from 1,000,000 to 20,000,000 orders ([ADR 0007](docs/decisions/0007-from-1m-to-20m-orders.md)), the submitted engine stays single-process and single-writer because one JVM quotes 1,000,000 orders in under 10 seconds with arrival-order determinism. Across a full day, `20,000,000` orders averages about `231` orders per second (`observed` arithmetic); the peak multiplier and requests per order (such as previews per hold) remain `inferred` assumptions until measured by [the HTTP load study](docs/experiments/http-load-and-replicas.md). At 20,000,000 orders, the design keeps single-writer semantics per hub by partitioning intake by `[vehicle hub]`. Each hub owns its capacity book and deduplication state without a global lock, while offline reporting and audits run separately in DuckDB. See [docs/performance-and-observability.md](docs/performance-and-observability.md) for the USE checklist and industry practice-to-decision matrix (companion draft for the load-study report).
 
-Verification commands for the extension layer:
+## Where to inspect first (recommended reading order)
 
-```bash
-mise exec -- bb test:http      # 60 assertions: contract, adversarial repros, 64-shop race, concurrent HTTP test.check, hub isolation
-mise exec -- bb test:routing   # 223 assertions: dual-city GraphHopper routing and property checks
-mise exec -- bb test:address   # 16 assertions: libpython-clj + underthesea + rapidfuzz fallback
-mise exec -- bb ext:serve 8080 # starts the local Jetty 12 capacity-hold server on port 8080
-```
+Follow this order to separate the judged contract from the isolated extensions before reading deeper docs:
 
-Five further proposals (third `van` tier, split linehaul and last mile, price-lock window, pickup cut-off and capacity calendar, and late fuel-board correction) stay cut from implementation as documented future proposals in [Future business extensions](docs/extensions/README.md). The legacy Java Development Kit (JDK) `HttpServer` adapter was retired in favour of Jetty 12 after adversarial testing exposed 8 contract failures and client hangs.
+1. Read [../README.md](../README.md), [run.sh](run.sh), and [cli.clj](src/last_minute/coding_challenge_4/shell/cli.clj) to see what the judge executes.
+2. Read [bb.edn](bb.edn) and [deps.edn](deps.edn) to see which aliases (`:ext-http`, `:ext-routing`, `:ext-address-nlp`) stay outside the baseline uberjar.
+3. Walk the baseline engine in five stops:
+   - [cli.clj](src/last_minute/coding_challenge_4/shell/cli.clj) and [data.clj](src/last_minute/coding_challenge_4/shell/data.clj) for CLI entry, startup validation, and eager CSV/JSON loading.
+   - [domain.clj](src/last_minute/coding_challenge_4/core/domain.clj) and [normalize.clj](src/last_minute/coding_challenge_4/core/normalize.clj) for checked value records (`MoneyVnd`, `WeightGrams`, `DistanceKm`, `HubKey`) and exact whole-number JSON intake.
+   - [temporal.clj](src/last_minute/coding_challenge_4/core/temporal.clj) and [routes.clj](src/last_minute/coding_challenge_4/core/routes.clj) for `board-on-or-before` binary search and memoized shortest-path routing.
+   - [pricing.clj](src/last_minute/coding_challenge_4/core/pricing.clj) for the flat 8-stage validation and pricing pipeline (`evaluation-stages`).
+   - [dispatch_state.clj](src/last_minute/coding_challenge_4/core/dispatch_state.clj), [dispatch.clj](src/last_minute/coding_challenge_4/core/dispatch.clj), and [stream.clj](src/last_minute/coding_challenge_4/shell/stream.clj) for single-writer hub booking, deduplication, and per-line stdout flushing.
+4. Read [story_demo.clj](src/last_minute/coding_challenge_4/ext/story_demo.clj) and [ext/data.clj](src/last_minute/coding_challenge_4/ext/data.clj) alongside `data/ext/` to see how demonstrations stay separate from `./run.sh`.
+5. Follow [docs/reproduce.md](docs/reproduce.md) for prerequisites, baseline verification, map slicing, Python setup, current extension tests, and historical experiments.
+
+## Tests, checks, and extension commands
+
+Run all Babashka tasks from `coding-challenges-twvn-2026/coding-challenge-4/last_minute/` via `mise` (pinned in [mise.toml](mise.toml) and [bb.edn](bb.edn)):
+
+| Task | What it checks | Known limits |
+| --- | --- | --- |
+| `mise exec -- bb check:engine` | Runs `clj-kondo` clock/I/O purity lint and the engine plus dependency-free extension suite under `test/` with Malli instrumentation and reflection-warning-as-error | Does not run alias-dependent `test-ext/` suites or the 1M load benchmark |
+| `mise exec -- bb test:worked-examples` | Runs all 19 blocks (22 orders) of `../examples/worked-examples.json` through `./run.sh` from empty hubs | Covers the 22 official cases only |
+| `mise exec -- bb bench:load --with-oracle` | Streams `1,000,000` orders through `./run.sh`, checks `< 60.0 s`, and diffs against the independent Python oracle | Offline acceptance check; compare the printed SHA-256 explicitly with `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4` |
+| `mise exec -- bb test:http` | Runs Ring + reitit + Muuntaja on Jetty 12 contract, adversarial, 64-shop race, and concurrent `test.check` tests in `test-ext/` | Extension HTTP layer only; volatile in-memory state |
+| `mise exec -- bb test:routing` | Runs dual-city GraphHopper 11.1 routing, snap-guard, property, and routing-demo tests in `test-ext/` | Requires `.map-cache/hanoi-center.osm.pbf` and `.map-cache/hcmc-center.osm.pbf` |
+| `mise exec -- bb test:address` | Runs `libpython-clj` + `underthesea` + `rapidfuzz` address-normalizer tests in `test-ext/` | Requires `.venv-address-nlp/` created by `bb ext:setup-address-nlp` |
+| `mise exec -- bb check:docs` | Checks relative links in `docs/**/*.md`, `README.md`, `AGENTS.md`, and `GLOSSARY.md`, two-way ADR-experiment links, experiment structure, and `#heading` anchors | Does not verify numbers or external citations |
+| `mise exec -- bb test:checks` | Runs seeded valid, broken, and secret-redaction fixtures in `$TMPDIR` against the Babashka checks | Verifies script behaviour, not repository content |
+| `mise exec -- bb check:public-safe` | Scans generic local-path prefixes plus the external private denylist (`$CC4_DENYLIST` or `$HOME/.config/cc4/denylist.txt`) | Exits `2` when the denylist is missing; matched text is redacted to `file:line` |
+| `mise exec -- bb check:public-safe-generic` | Scans generic local-path prefixes only | Partial check; skips the private denylist |
+
+### Extension setup notes and honest boundaries
+
+When you run `mise exec -- bb ext:fetch-osm`, the task downloads only the national Vietnam OpenStreetMap extract (`vietnam-261209.osm.pbf`) and verifies city slices only if they already exist. Fetching the national extract alone does **not** enable live routing in `bb ext:story-demo`. Generate `hanoi-center.osm.pbf` and `hcmc-center.osm.pbf` using the slice recipe in [docs/reproduce.md](docs/reproduce.md) before running `bb ext:story-demo` or `bb test:routing`.
+
+Running `mise exec -- bb ext:story-demo` demonstrates and prints outcomes for all five acts, including the four adversarial Jetty checks (ignored caller clock, non-canonical date `400`, mismatched `hold_id` `409`, unknown release `404`). However, the story driver does not fail the process on changed HTTP statuses; run `mise exec -- bb test:http` for automated pass/fail assertions.
+
+Five other proposals (split linehaul and last mile, price-lock window, pickup cut-off and capacity calendar, late fuel-board correction, and nightly delivery-outcome lane learning) stay cut from implementation as documented future proposals in [docs/extensions/README.md](docs/extensions/README.md). The legacy Java Development Kit (JDK) `HttpServer` adapter was retired after adversarial testing exposed 8 contract failures and client hangs.
+
+### Documented contract and demo limitations
+
+In the baseline engine, `core.normalize/parse-pos-whole` accepts positive whole numbers up to `Long/MAX_VALUE` (larger integers become `nil` and reject as `BAD_WEIGHT` or `BAD_DIMENSIONS`), and `core.pricing/volumetric-weight-g` multiplies dimensions in signed 64-bit `long` arithmetic (dimension triples whose product overflows `Long/MAX_VALUE` throw before `TOO_HEAVY`; inferred from source inspection).
+
+In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). Similarly, `ext.address-nlp/load-gazetteer` seeds ward-only rows from `data/ext/wards.csv` across known districts of the same city, so conflicting `(district, ward)` combinations whose ward appears in `wards.csv` can match deterministically (inferred from source).
 
 ## Working with AI
 
-Thomas coordinated the rebuild through `omp` and `herdr`, giving each agent named files and keeping repository-level rules in [`AGENTS.md`](AGENTS.md) and scrubbed task briefs in [docs/ai-briefs/](docs/ai-briefs/README.md). Agents prototyped measurable choices in `$TMPDIR`, drafted ADRs and experiment records, ran Babashka verification scripts, and rebuilt the engine test-first slice by slice. Thomas made every product, policy, and taste decision, reviewed drafts, and approved what entered the repository.
+Thomas coordinated the rebuild through `omp` and `herdr`, giving each agent named files and keeping repository-level rules in [the repository agent guide](AGENTS.md) and scrubbed task briefs in [docs/ai-briefs/README.md](docs/ai-briefs/README.md). Agents prototyped measurable choices in `$TMPDIR`, drafted ADRs and experiment records, ran Babashka verification scripts, and rebuilt the engine test-first slice by slice. Thomas made every product, policy, and taste decision, reviewed drafts, and approved what entered the repository.
 
-The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumented tests, byte-identical parity against an independent Python oracle on 1,000,000 orders, Babashka link and publication-safety checks, and read-only reviews by a different vendor's model. One mistake surfaced early when an instruction to keep ADRs short caused agents to strip Context reasoning and book citations. Thomas noticed the thin sections while reading, so the team restored the reasoning and verified citations against book passages. See [Working with AI](docs/working-with-ai.md) for the full log, all six mistakes found, and open items (including Grace's own workflow, still to be added).
+The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumented tests, byte-identical parity against an independent Python oracle on 1,000,000 orders, Babashka link and publication-safety checks, and read-only reviews by a different vendor's model. See [Working with AI](docs/working-with-ai.md) for the full log, all mistakes found and fixed during the rebuild, and open items (including Grace's own workflow, still to be added).
 
-## Where to start reading
+## Further documentation
 
-- Start with [Architectural drivers](docs/drivers.md) for the challenge forces, priority rule, and evidence labels, and [GLOSSARY.md](GLOSSARY.md) for shared domain terms (`shop`, `depot`, `hub`, `board`, `hub capacity book`, `seen orders`).
-- Read the [Architecture Decision Records](docs/decisions/) (`0001` through `0009`) for the language, value records, dated board lookup, contracts, libraries, single-writer output order, scaling analysis, doc linking, and rule placement.
-- Inspect [Experiment records](docs/experiments/) alongside their runnable [spikes](dev/spikes/) to verify cited numbers.
-- Read [Working with AI](docs/working-with-ai.md) and the scrubbed [agent briefs](docs/ai-briefs/README.md) for how the team used and checked AI tools.
-- Read [Future business extensions](docs/extensions/README.md) for post-submission proposals and [`AGENTS.md`](AGENTS.md) for coding-agent boundaries and architectural guards.
+- [docs/reproduce.md](docs/reproduce.md): cold-clone reproduction guide for the baseline engine, current extensions, historical experiments, and agent provenance.
+- [docs/drivers.md](docs/drivers.md) and [GLOSSARY.md](GLOSSARY.md): challenge forces, priority rule, evidence labels, and domain terms (`shop`, `depot`, `hub`, `board`, `hub capacity book`, `seen orders`).
+- [docs/decisions/](docs/decisions/): ADRs `0001` through `0009` for runtime, value records, dated board lookup, contracts, libraries, single-writer output order, scaling, doc linking, and rule placement.
+- [docs/experiments/](docs/experiments/) and [dev/spikes/](dev/spikes/): experiment records paired with their runnable spikes.
+- [docs/extensions/README.md](docs/extensions/README.md) and [the repository agent guide](AGENTS.md): built vs future extension boundaries and coding-agent guards.

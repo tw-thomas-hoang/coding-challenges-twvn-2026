@@ -48,8 +48,16 @@ case "$mode" in
       exit "$?"
     fi
     ;;
+  client-eval)
+    expression=${1:?client-eval requires a Clojure expression}
+    shift
+    clojure "$@" -J-Dac.port="$P" \
+      -Sdeps "{:aliases {:h {:extra-paths [\"$spike/harness\"]}}}" \
+      -M:h -i "$spike/harness/ac_harness.clj" -e "$expression"
+    exit "$?"
+    ;;
   expiry-seq|eval|inputs|input|serve) ;;
-  *) echo "error: use expiry-seq, eval, inputs, input, life, inprocess or serve" >&2; exit 2 ;;
+  *) echo "error: use expiry-seq, eval, client-eval, inputs, input, life, inprocess or serve" >&2; exit 2 ;;
 esac
 clojure -M -m last-minute.coding-challenge-4.ext.http-server serve "$P" ../data >"$work/server.log" 2>&1 &
 pid=$!

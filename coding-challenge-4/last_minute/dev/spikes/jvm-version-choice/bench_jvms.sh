@@ -5,7 +5,8 @@ set -euo pipefail
 # in an isolated $TMPDIR folder without touching the repository.
 # Usage: ./bench_jvms.sh [path/to/coding-challenge-4]
 
-CC4_ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}"
+RAW_ROOT="${1:-$(dirname "${BASH_SOURCE[0]}")/../../../..}"
+CC4_ROOT="$(cd "$RAW_ROOT" && pwd)"
 WORK="${TMPDIR:-/tmp}/cc4-jvm-version-choice"
 VERS=("openjdk-21.0.2" "openjdk-25.0.2" "openjdk-27.0.1.1")
 EXPECTED_SHA="9d1266d67fe399666a6eece87ce9f75fa2e7f798c48bc49fab2f1d2e1ba1a012"

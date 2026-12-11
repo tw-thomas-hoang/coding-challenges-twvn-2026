@@ -20,7 +20,7 @@ This experiment feeds the prototype one order at a time through a pipe and recor
 
 ## Setup
 
-- Machine: Apple Silicon laptop, 18 cores (reported in the earlier experiments). Prototype `last-minute_thomas-grace`, OpenJDK `21.0.2` (observed from `java -version`). Both reader and writer use 65,536-character buffers (opened: `cli.clj`). The fast stream loop flushes at end of input (opened: `stream.clj`).
+- Machine: Apple Silicon laptop, 18 cores (reported in the earlier experiments). The first prototype, kept in Git history at commit `8179b68`, OpenJDK `21.0.2` (observed from `java -version`). Both reader and writer use 65,536-character buffers (opened: `cli.clj`). The fast stream loop flushes at end of input (opened: `stream.clj`).
 - Builds: the baseline is unchanged. The per-line variant adds `(.flush wtr)` after each quote in `process-stream-fast!`. The readiness-based variant adds `(when-not (.ready rdr) (.flush wtr))` there instead. The traced loop was unchanged.
 - Interactive input: the first 3 lines of `load/orders-1m.jsonl.gz`, sent through a named pipe.
 - Timing input: `load/orders-1m.jsonl` (1,000,000 lines) as stdin from a file, stdout piped to `cat`.

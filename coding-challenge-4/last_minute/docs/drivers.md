@@ -33,6 +33,7 @@ Decisions and experiments label each claim with how we know it.
 | `arrival-order` | "Count per hub and per day, in order of arrival." and "When an `order_id` was already seen in this run, quoted or rejected, print its first output line again with `duplicate: true`" (sections 2.3, 2.8) | First-fit hub dispatch, pre-merger slips and first-seen deduplication all depend on arrival order. Output lines stay deterministic and in input order. | [ADR 0006](decisions/0006-one-writer-and-ordered-output.md), [ADR 0007](decisions/0007-from-1m-to-20m-orders.md) |
 | `ai-edits-code` | "We expect you to work with an AI coding assistant and explain how your team used it during the presentation." and "keep the instruction files in your repository" (sections 1.1, 3.1) | Agents read and edit this code beside people. A prose rule needs a runnable check, or it drifts. | [ADR 0002](decisions/0002-domain-values.md), [ADR 0004](decisions/0004-contracts-for-agent-edited-code.md), [ADR 0008](decisions/0008-linking-decisions-experiments-and-scratchpads.md), [ADR 0009](decisions/0009-where-business-rules-live.md) |
 | `run-sh-contract` | "Your `run.sh` (or `run.cmd`) reads one order per line as JSON on stdin and writes one quote per line on stdout." (section 2.7) | Stdout holds quote lines only. Our assumption: judges' machines have no guaranteed Java, Clojure or Docker, so the wrapper installs and isolates its own runtime. | [ADR 0001](decisions/0001-language-runtime-and-delivery.md), [ADR 0006](decisions/0006-one-writer-and-ordered-output.md) |
+| `tool-proportionality` | Season review feedback (`opened`: [challenge 3 review](../../../coding-challenge-3/thiennguyen-2026-11-13.md), "complexity is out of proportion to the brief"; `reported`: challenge 2 deductions for out-of-scope infrastructure) | Choose the most primitive tool that works for the task (prebuilt, pinned through `mise`, no host-toolchain changes) and verify a top professional would trust it at 20,000,000 orders at peak without heavy operational burden (`judgement`). | [ADR 0001](decisions/0001-language-runtime-and-delivery.md), [ADR 0005](decisions/0005-libraries-chosen-by-experiment.md), [ADR 0007](decisions/0007-from-1m-to-20m-orders.md), [ADR 0009](decisions/0009-where-business-rules-live.md) |
 
 ## Cross-cutting force: agents read and edit this code
 
@@ -47,4 +48,19 @@ Second, stale documentation misleads agents faster than missing documentation. T
 The scale question asks about order, state and parallel work, not a particular cloud product. Volume alone is insufficient. A single process may handle a day's orders yet still fail recovery or burst-latency needs. Retaining every first result creates another obligation. An archive answers a different question: it does not by itself require partitioning the live writer.
 
 The cost comparison belongs with those obligations in [ADR 0007](decisions/0007-from-1m-to-20m-orders.md). Compare compute, storage, replication, replay and operational work on the same basis. The existing hourly rates are unverified illustrations; they cannot establish that a standby pair is cheaper than a managed stream. Avoiding broker operations is a real design simplification, but it does not remove the work of safe takeover or durable acknowledgements.
+
+## Tool and deployment criteria
+
+Every tool or deployment choice in this repository answers two criteria (`judgement`):
+
+1. **Most primitive option that works:** prefer a prebuilt binary pinned through `mise` that requires zero changes to the host system toolchain.
+2. **Trusted at claimed scale without heavy operational burden:** verify that a top professional would trust the choice at 20,000,000 orders at peak without adding disproportionate operational work.
+
+Past challenge reviews show why both criteria matter: the [challenge 3 review](../../../coding-challenge-3/thiennguyen-2026-11-13.md) (line 144, `opened`) deducted points because "complexity is out of proportion to the brief", and challenge 2 deducted points for out-of-scope infrastructure (`reported`).
+
+For an applied example, see [the HTTP load and replicas study](experiments/http-load-and-replicas.md). It pins Caddy through `mise`'s `aqua` backend as the local load balancer, because HAProxy failed to build without changing the Mac's Command Line Tools and nginx required Homebrew or a source build. The study still names nginx or HAProxy as the Linux production norm, and rules out Locust because Locust is a closed-model generator by default whereas the study requires a constant arrival rate.
+
+Keep scale arithmetic labelled clearly: `20,000,000` orders per day averages about `231` orders per second (`observed` arithmetic: `20,000,000 / 86,400`), while the peak multiplier and requests per order (such as previews per hold) remain `inferred` assumptions until measured by the load study.
+
+For the USE checklist and full industry practice-to-decision matrix judged against these criteria, see [performance and observability practices](performance-and-observability.md) (draft companion to [http-load-and-replicas.md](experiments/http-load-and-replicas.md)).
 

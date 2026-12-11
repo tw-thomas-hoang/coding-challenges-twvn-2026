@@ -58,7 +58,7 @@ flowchart LR
 
 *Scope: retroactive reconciliation pipeline at logical component level. Not shown: input validation, address mapping, routing, and hub capacity dispatch.*
 
-The current engine models `fuel-prices.json` as a 1D Slowly Changing Dimension (SCD) Type 2 table keyed only by `effective_from` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)). Four sites form the seam: `delivery.core.temporal/board-on-or-before` (`Arrays/binarySearch` over `LocalDate[]`, no tie-breaker on duplicate `effective_from`, observed), `delivery.core.pricing/check-board` (passes only `:created-at`, observed), `delivery.core.trace` (logs `fuel_board_date` without `published_at`, observed), and `delivery.shell.data` (validates `fuel-prices.json` once at startup, observed).
+The current engine models `fuel-prices.json` as a 1D Slowly Changing Dimension (SCD) Type 2 table keyed only by `effective_from` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)). Four sites form the seam: `last-minute.coding-challenge-4.core.temporal/board-on-or-before` (`Arrays/binarySearch` over `LocalDate[]`, no tie-breaker on duplicate `effective_from`, observed), `last-minute.coding-challenge-4.core.pricing/stage-fuel-board` (passes only `:created-at`, observed), trace assembly in `core.dispatch` and `shell.stream` (logs `fuel_board_date` without `published_at`, observed), and `last-minute.coding-challenge-4.shell.data` (validates `fuel-prices.json` once at startup, observed).
 
 ### Four-level test list and architectural constraints
 

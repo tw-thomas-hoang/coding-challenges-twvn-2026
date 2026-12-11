@@ -1,6 +1,6 @@
 # Agent briefs archive
 
-The `docs/ai-briefs/` folder stores scrubbed public copies of the task briefs Thomas and the coordinator gave to agents during the rebuild. The challenge brief (`../README.md`) asks teams to keep their assistant instruction files in the repository. Repo-level rules live in [`AGENTS.md`](../../AGENTS.md), and the narrative of how the team ran these briefs and checked their output lives in [Working with AI](../working-with-ai.md).
+The `docs/ai-briefs/` folder stores scrubbed public copies of the task briefs Thomas and the coordinator gave to agents during the rebuild. The challenge brief ([../../../README.md](../../../README.md)) asks teams to keep their assistant instruction files in the repository. Repo-level rules live in [`AGENTS.md`](../../AGENTS.md), and the narrative of how the team ran these briefs and checked their output lives in [Working with AI](../working-with-ai.md).
 
 Each copy below keeps the original task, ownership boundaries, and verification rules. Scrubbing replaced local filesystem paths, private notebook or source identifiers, and personal remarks with neutral placeholders such as `<workspace>` and `<notebook-id>`.
 

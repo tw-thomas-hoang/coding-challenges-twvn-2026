@@ -31,9 +31,9 @@ Include data-driven `transit_days` in `fees.json` and retain `lane_transit_days`
 
 Four boundaries in the current engine separate online quoting from offline learning:
 
-- Quote pricing in `delivery.core.pricing/price-order` reads `transit_days` from loaded `fees.json` data and adds `extra-transit-days` (`observed` in `pricing.clj`).
-- Quote formatting in `delivery.core.dispatch/quoted-wire` computes `promised_date` from `pickup_date` plus `:total-transit-days` (`observed` in `dispatch.clj`).
-- Audit traces in `delivery.core.trace` already emit `lane`, `lane_transit_days`, `extra_days`, `pickup_date`, and `promised_date` (`observed` in `trace.clj`).
+- Quote pricing in `last-minute.coding-challenge-4.core.pricing` (`stage-price-and-check-order-day-limit` / `evaluate-order`) reads `transit_days` from loaded `fees.json` data and adds `extra-transit-days` (`observed` in `pricing.clj`).
+- Quote formatting in `last-minute.coding-challenge-4.core.dispatch` computes `promised_date` from `pickup_date` plus `:total-transit-days` (`observed` in `dispatch.clj`).
+- Audit traces assembled in `last-minute.coding-challenge-4.core.dispatch` and `shell.stream` already emit `lane`, `lane_transit_days`, `extra_days`, `pickup_date`, and `promised_date` (no separate `core.trace` namespace exists in the delivered baseline; `observed`).
 - Analytics separation in [ADR 0003](../decisions/0003-dated-data-and-board-lookup.md) and [ADR 0007](../decisions/0007-from-1m-to-20m-orders.md) keeps online quoting in Clojure and offline as-of (ASOF) queries in DuckDB. DuckDB scans `1,000,000` gzipped orders in `0.43 s` (`reported` in [DuckDB audit speed](../experiments/duckdb-asof-audit-speed.md)).
 
 ### Solution options

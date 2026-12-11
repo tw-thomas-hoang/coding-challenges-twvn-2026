@@ -44,7 +44,7 @@ Decision for Thomas and Grace: when an order misses a daily cut-off or lands on 
 
 Both policies are single-pass decision tables: `pickup-cutoff` maps `(hub/region, vehicle, request-time vs cutoff-time)` to `same-day` or `next-day`, and `capacity-calendar` maps `(hub, candidate-day, exception-kind, slip-days)` to `normal`, `scaled-cap`, `closed-slide`, or `closed-reject`. Neither needs a forward-chaining rule engine under developer-owned Git rules.
 
-Three code boundaries keep integration local: `:created_at` parsing in `delivery.core.normalize/parse-order` (`observed`), `O(log n)` capacity lookup in `delivery.core.temporal/board-on-or-before` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)), and the `(.plusDays day 1)` allocation loop in `delivery.core.dispatch/allocate-day!` (`observed`). The loop slips past zero-capacity days automatically once bounded by a `max-slip-days` guard.
+Three code boundaries keep integration local: `:created_at` parsing in `last-minute.coding-challenge-4.core.normalize/parse-order` (`observed`), `O(log n)` capacity lookup in `last-minute.coding-challenge-4.core.temporal/board-on-or-before` ([ADR 0003](../decisions/0003-dated-data-and-board-lookup.md)), and the `(.plusDays day 1)` allocation loop in `last-minute.coding-challenge-4.core.dispatch/find-and-book-pickup-day!` (`observed`). The loop can slip past zero-capacity days automatically once a future calendar extension adds a `max-slip-days` guard.
 
 ### Four-level test list and architectural constraints
 
