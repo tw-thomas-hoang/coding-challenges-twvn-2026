@@ -88,7 +88,7 @@ Splitting state across two keys leaves six obligations:
 - Durable handoff (`idempotent-handoff`): an allocator stores the capacity update and the result together. A retry replays the stored result and never allocates again. The team must choose and test the store first; recovery is unverified.
 - Global output ordering (`ordered-output`): the output stage emits one result per sequence number, duplicates included, after all earlier sequence numbers have results. A missing number holds up every later line. Recovery must replay that number or fail visibly; it must never skip the gap. Bounded intake supplies backpressure while the gap is unresolved.
 
-For HTTP overload protection (early `503` load shedding vs queueing, client retry budgets with jitter, and why stateful hub ownership favours hub-partitioned cells over shuffle sharding), see [performance and observability practices](../performance-and-observability.md). Whether to adopt early `503` load shedding in the HTTP contract remains Thomas's product decision.
+For HTTP overload protection (opt-in `--max-in-flight` `Semaphore` shedding in `ext.http-ring` with default `nil`, deferred Jetty `QoSHandler`, client retry budgets with jitter, and why stateful hub ownership favours hub-partitioned cells over shuffle sharding), see [performance and observability practices](../performance-and-observability.md). Whether to enable `--max-in-flight` in production and what limit `N` to set remain Thomas's product decisions.
 
 ## Live quotes, replay and analytical archives
 
