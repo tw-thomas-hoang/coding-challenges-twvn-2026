@@ -47,7 +47,7 @@
            [java.nio ByteBuffer]
            [java.nio.charset CodingErrorAction StandardCharsets]
            [java.time Duration]
-           [java.util.concurrent CountDownLatch Executors Future]
+           [java.util.concurrent CountDownLatch Executors Future Semaphore]
            [java.util.concurrent.atomic AtomicLong LongAdder]
            [org.HdrHistogram Histogram Recorder]
            [org.eclipse.jetty.server Server ServerConnector]
@@ -119,6 +119,24 @@
       (if (map? resp)
         (assoc-in resp [:headers "X-Hold-Durability"] durability-header)
         resp))))
+
+(defn- wrap-in-flight-limit
+  "Bounds concurrent in-flight requests using a non-blocking `Semaphore`. Bypasses GET
+  `/health` and all `/metrics` requests so readiness and metrics remain reachable.
+  Returns HTTP `503` `overloaded` before reading the body when all permits are busy.
+  Releases the permit in `finally` on any outcome."
+  [handler ^Semaphore sem max-in-flight ^LongAdder shed-counter]
+  (fn [{:keys [uri request-method] :as req}]
+    (if (or (and (= :get request-method) (= "/health" uri)) (= "/metrics" uri))
+      (handler req)
+      (if (.tryAcquire sem)
+        (try
+          (handler req)
+          (finally
+            (.release sem)))
+        (do
+          (when shed-counter (.increment shed-counter))
+          (json-error 503 "overloaded" {:max_in_flight max-in-flight}))))))
 
 (defn- wrap-catch-throwable
   "Catches every `Throwable` (including `AssertionError` and JVM `Error`) and returns
@@ -367,11 +385,11 @@
 
 (defn- metrics-snapshot
   "Returns the `/metrics` body: per-route count, mean and p50/p90/p99/p99.9/max in
-  milliseconds since the last reset, per-hub `commands`, `attempts` and `retries`, and
-  `interval_ms`. With `reset?`, returns the drained snapshot and starts a new interval.
-  Hub counters are summed without a lock, so a command in flight can show an attempt
-  without its completion; quiesce load before reading exact retry counts."
-  [route-hists hub-counters ^AtomicLong interval-start reset?]
+  milliseconds since the last reset, per-hub `commands`, `attempts` and `retries`,
+  `shed_count`, and `interval_ms`. With `reset?`, returns the drained snapshot and starts a
+  new interval. Hub counters are summed without a lock, so a command in flight can show an
+  attempt without its completion; quiesce load before reading exact retry counts."
+  [route-hists hub-counters ^LongAdder shed-counter ^AtomicLong interval-start reset?]
   (locking route-hists
     (let [routes (into (sorted-map)
                        (map (fn [[route {:keys [^Recorder recorder ^Histogram total]}]]
@@ -392,9 +410,10 @@
                                   c (if reset? (.sumThenReset commands) (.sum commands))]
                               [(hub-label k) {:commands c :attempts a :retries (- a c)}])))
                      hub-counters)
+          shed (if reset? (.sumThenReset shed-counter) (.sum shed-counter))
           now (System/nanoTime)
           start (if reset? (.getAndSet interval-start now) (.get interval-start))]
-      {:routes routes :hubs hubs :interval_ms (quot (- now start) 1000000)})))
+      {:routes routes :hubs hubs :shed_count shed :interval_ms (quot (- now start) 1000000)})))
 
 (defn- status->http-code [status]
   (case status
@@ -430,18 +449,27 @@
   `421 hub_not_owned`. Quote previews read no hold state and are served everywhere. Pass
   both options or neither; the table is validated before the handler is built.
 
+  `:max-in-flight` defaults to nil (disabled). A positive integer enables non-blocking
+  admission; excess requests receive 503 before their body or hub state is read.
+
   Enforces `max-body-bytes`, strict JSON UTF-8 without BOM on POST, duplicate query-param
   rejection, `X-Hold-Durability: volatile-in-memory` on every response, and a catch-all
   `500` `internal_error` wrapper."
-  [rules {:keys [policy clock-fn metrics? assignment replica-id]
+  [rules {:keys [policy clock-fn metrics? assignment replica-id max-in-flight]
           :or {policy hold/default-policy}}]
   (when (not= (nil? assignment) (nil? replica-id))
     (throw (ex-info "Pass :assignment and :replica-id together, or neither"
                     {:assignment? (some? assignment) :replica-id replica-id})))
+  (when (and (some? max-in-flight)
+             (not (and (integer? max-in-flight) (<= 1 max-in-flight Integer/MAX_VALUE))))
+    (throw (ex-info ":max-in-flight must be a positive integer"
+                    {:max-in-flight max-in-flight})))
   (let [clock (or clock-fn (make-monotonic-clock))
         hub-atoms (build-hub-registry rules)
         route-hists (when metrics? (make-route-histograms))
         hub-counters (when metrics? (make-hub-counters (keys hub-atoms)))
+        shed-counter (when metrics? (LongAdder.))
+        in-flight-sem (when max-in-flight (Semaphore. (int max-in-flight)))
         interval-start (AtomicLong. (System/nanoTime))
         hubs {:atoms hub-atoms
               :counters hub-counters
@@ -458,9 +486,9 @@
         metrics-routes (when metrics?
                          [["/metrics"
                            {:get {:handler (fn [_] {:status 200
-                                                    :body (metrics-snapshot route-hists hub-counters interval-start false)})}
+                                                    :body (metrics-snapshot route-hists hub-counters shed-counter interval-start false)})}
                             :delete {:handler (fn [_] {:status 200
-                                                       :body (metrics-snapshot route-hists hub-counters interval-start true)})}}]])]
+                                                       :body (metrics-snapshot route-hists hub-counters shed-counter interval-start true)})}}]])]
     (cond-> (ring/ring-handler
              (ring/router
               (into
@@ -547,6 +575,7 @@
                :not-acceptable (constantly (json-error 406 "not_acceptable" {}))}))
       true (wrap-durability-header)
       true (wrap-strict-json-and-size)
+      max-in-flight (wrap-in-flight-limit in-flight-sem (int max-in-flight) shed-counter)
       true (wrap-catch-throwable)
       metrics? (wrap-service-time route-hists))))
 
@@ -555,7 +584,7 @@
   ephemeral port) using Java virtual threads, connector `idle-timeout-ms` (default
   `10000` ms), and `StatisticsHandler` with `stop-timeout-ms` (default `5000` ms) for
   graceful drain on stop. Passes `opts` (`:policy`, `:clock-fn`, `:metrics?`, `:assignment`,
-  `:replica-id`) to `make-handler`.
+  `:replica-id`, `:max-in-flight`) to `make-handler`.
   Returns `{:server ^Server :port int}`. Caller is responsible for calling `stop-server!`."
   [rules {:keys [port idle-timeout-ms stop-timeout-ms]
           :or {port 0 idle-timeout-ms 10000 stop-timeout-ms 5000}
@@ -648,18 +677,20 @@
 
 (def ^:private usage
   (str "Usage: clojure -M:ext-http -m last-minute.coding-challenge-4.ext.http-ring "
-       "demo [data-dir] | serve [port] [data-dir] [--metrics] [--assignment <file> --replica-id <id>]"))
+       "demo [data-dir] | serve [port] [data-dir] [--metrics] [--assignment <file> --replica-id <id>] [--max-in-flight <n>]"))
 
 (defn parse-serve-args
-  "Parses `serve` arguments into `{:port :data-dir :metrics? :assignment-path :replica-id}`.
+  "Parses `serve` arguments into `{:port :data-dir :metrics? :assignment-path :replica-id :max-in-flight}`.
   Positional `port` (default `8080`) and `data-dir` (default `\"../data\"`) keep their
   historical meaning. `--metrics` enables `/metrics`. `--assignment <file>` and
-  `--replica-id <id>` must appear together. Throws `ex-info` for an unknown flag, a flag
-  without its value, a third positional argument, or only one of the ownership flags."
+  `--replica-id <id>` must appear together. `--max-in-flight <n>` enables opt-in
+  concurrency shedding (positive integer). Throws `ex-info` for an unknown flag, a flag
+  without its value, a third positional argument, invalid `--max-in-flight`, or only one of
+  the ownership flags."
   [args]
   (loop [[a & more :as xs] args
          positional []
-         opts {:metrics? false :assignment-path nil :replica-id nil}]
+         opts {:metrics? false :assignment-path nil :replica-id nil :max-in-flight nil}]
     (cond
       (empty? xs)
       (let [[port data-dir & extra] positional]
@@ -670,6 +701,15 @@
         (assoc opts :port (if port (Integer/parseInt port) 8080) :data-dir (or data-dir "../data")))
 
       (= "--metrics" a) (recur more positional (assoc opts :metrics? true))
+
+      (= "--max-in-flight" a)
+      (if (seq more)
+        (let [raw (first more)
+              n (try (Integer/parseInt raw) (catch NumberFormatException _ nil))]
+          (if (and n (pos? n))
+            (recur (rest more) positional (assoc opts :max-in-flight n))
+            (throw (ex-info "--max-in-flight must be a positive integer" {:value raw}))))
+        (throw (ex-info "--max-in-flight needs a value" {:flag a})))
 
       (#{"--assignment" "--replica-id"} a)
       (if (seq more)
@@ -691,7 +731,7 @@
   [& [cmd & args]]
   (case cmd
     "demo" (do (run-demo! (or (first args) "../data")) (shutdown-agents))
-    "serve" (let [{:keys [port data-dir metrics? assignment-path replica-id]}
+    "serve" (let [{:keys [port data-dir metrics? assignment-path replica-id max-in-flight]}
                   (try (parse-serve-args args)
                        (catch Exception e
                          (println (str "error: " (ex-message e)))
@@ -702,11 +742,13 @@
                                (json/read-value (io/file assignment-path)
                                                 (json/object-mapper {:decode-key-fn true})))
                   srv (start-server! rules {:port port :metrics? metrics?
-                                            :assignment assignment :replica-id replica-id})]
+                                            :assignment assignment :replica-id replica-id
+                                            :max-in-flight max-in-flight})]
               (println (str "capacity-hold Jetty 12 server listening on http://127.0.0.1:" (:port srv)
                             " (volatile-in-memory"
                             (when metrics? ", metrics")
                             (when replica-id (str ", replica " replica-id))
+                            (when max-in-flight (str ", max-in-flight " max-in-flight))
                             ")"))
               @(promise))
     (do (println usage)

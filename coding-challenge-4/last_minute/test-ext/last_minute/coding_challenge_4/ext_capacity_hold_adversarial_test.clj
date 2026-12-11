@@ -462,10 +462,64 @@
         (run! http/stop-server! srvs)))))
 
 (deftest serve-arguments-keep-positional-defaults-and-parse-flags
-  (is (= {:port 8080 :data-dir "../data" :metrics? false :assignment-path nil :replica-id nil}
+  (is (= {:port 8080 :data-dir "../data" :metrics? false :assignment-path nil :replica-id nil :max-in-flight nil}
          (http/parse-serve-args [])))
-  (is (= {:port 9001 :data-dir "d" :metrics? true :assignment-path "a.json" :replica-id "r1"}
-         (http/parse-serve-args ["9001" "d" "--metrics" "--assignment" "a.json" "--replica-id" "r1"])))
+  (is (= {:port 9001 :data-dir "d" :metrics? true :assignment-path "a.json" :replica-id "r1" :max-in-flight 32}
+         (http/parse-serve-args ["9001" "d" "--metrics" "--assignment" "a.json" "--replica-id" "r1" "--max-in-flight" "32"])))
   (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--bogus"])))
+  (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--max-in-flight" "0"])))
+  (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--max-in-flight" "abc"])))
   (is (thrown? clojure.lang.ExceptionInfo (http/parse-serve-args ["--assignment" "a.json"]))
       "an assignment without a replica id cannot select an owned set"))
+
+(deftest opt-in-max-in-flight-sheds-excess-preserves-health-and-releases-on-error
+  (testing "invalid :max-in-flight fails loudly at handler creation"
+    (is (thrown? clojure.lang.ExceptionInfo (http/make-handler rules {:max-in-flight 0})))
+    (is (thrown? clojure.lang.ExceptionInfo (http/make-handler rules {:max-in-flight -3})))
+    (is (thrown? clojure.lang.ExceptionInfo (http/make-handler rules {:max-in-flight 1.5})))
+    (is (thrown? clojure.lang.ExceptionInfo (http/make-handler rules {:max-in-flight 2147483648}))))
+  (testing "at :max-in-flight 1, a second concurrent request gets 503 while /health stays 200 and /metrics counts shed"
+    (let [entered (java.util.concurrent.CountDownLatch. 1)
+          release (java.util.concurrent.CountDownLatch. 1)
+          blocking-clock (fn []
+                           (.countDown entered)
+                           (.await release 5 java.util.concurrent.TimeUnit/SECONDS)
+                           1762819200)
+          srv (http/start-server! rules {:port 0 :clock-fn blocking-clock :metrics? true :max-in-flight 1})
+          c (client)]
+      (try
+        (let [first-fut (future (post-json c (base-url srv) "/holds" (hold-body "slow-1" "Hồ Chí Minh" 1000)))]
+          (is (.await entered 5 java.util.concurrent.TimeUnit/SECONDS))
+          (let [shed (post-json c (base-url srv) "/holds" (hold-body "shed-2" "Hồ Chí Minh" 1000))
+                health (send-req c (base-url srv) "GET" "/health" nil)
+                metrics (:body (send-req c (base-url srv) "GET" "/metrics" nil))]
+            (is (= 503 (:status shed)))
+            (is (= "overloaded" (get-in shed [:body :error])))
+            (is (= 1 (get-in shed [:body :max_in_flight])))
+            (is (= "volatile-in-memory" (:durability shed)))
+            (is (str/starts-with? (:content-type shed) "application/json"))
+            (is (= 200 (:status health)) "/health bypasses the in-flight guard")
+            (is (= 1 (:shed_count metrics))))
+          (.countDown release)
+          (is (= 201 (:status (deref first-fut 5000 nil))))
+          (is (= 409 (:status (post-json c (base-url srv) "/holds"
+                                         (hold-body "over-cap" "Hồ Chí Minh" 80001)))))
+          (is (= 1 (:shed_count (:body (send-req c (base-url srv) "GET" "/metrics" nil)))))
+          (is (= 1 (:shed_count (:body (send-req c (base-url srv) "DELETE" "/metrics" nil)))))
+          (is (= 0 (:shed_count (:body (send-req c (base-url srv) "GET" "/metrics" nil))))))
+        (finally
+          (.countDown release)
+          (http/stop-server! srv)))))
+  (testing "permit is released when the handler throws, so the next request succeeds"
+    (let [calls (atom 0)
+          flaky-clock (fn []
+                        (if (= 1 (swap! calls inc))
+                          (throw (RuntimeException. "boom"))
+                          1762819200))
+          srv (http/start-server! rules {:port 0 :clock-fn flaky-clock :max-in-flight 1})
+          c (client)]
+      (try
+        (is (= 500 (:status (post-json c (base-url srv) "/holds" (hold-body "boom-1" "Hồ Chí Minh" 1000)))))
+        (is (= 201 (:status (post-json c (base-url srv) "/holds" (hold-body "ok-2" "Hồ Chí Minh" 1000)))))
+        (finally
+          (http/stop-server! srv))))))
