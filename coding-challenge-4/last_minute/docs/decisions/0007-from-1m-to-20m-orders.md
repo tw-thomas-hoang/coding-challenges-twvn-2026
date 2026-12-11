@@ -29,6 +29,8 @@ We do not use the cost column to rank the options. It shows the order of magnitu
 
 Skew limits partitioned speed-up. In all 10 spike scenarios, measured speed-up stayed at or below 1 divided by the busiest hub's share of orders. On the seven-hub load fixture, `truck:nam` had `33.9%` of dispatched orders, and eight threads sped up dispatch by `1.67x`. The inverse share (`2.95x`) is an equal-order-cost model, not a universal timing ceiling. In a synthetic 37-hub case with steep skew, one hub took `43.2%` of orders and `86.9%` of the checks for candidate dates, and eight threads gave `1.23x`. That exceeds the inverse probe share (`1.15x`), which also cannot serve as a strict timing bound. These runs used one process with a fixed thread pool. No broker was tested ([hub scale, skew, and burst](../experiments/hub-scale-skew-and-burst.md)).
 
+The HTTP hold extension shows the same tension between hot hubs and replicas. One laptop process reached its latency knee at about `48,000` HTTP requests/s (observed). Independent in-memory replicas behind random routing acknowledged up to `1.63x` a hub's daily capacity, while routing each hub to one owner from a shared, validated table kept every hub within capacity. With nine hubs, that table put up to `76.8%` of hold traffic on one replica, a `1.30x` ceiling against the `2.95x` inverse share (inferred). The replica runs shared one machine with the load generator, so they do not measure scaling ([HTTP load and replicas](../experiments/http-load-and-replicas.md)).
+
 ## Replacement boundaries and migration work
 
 Martin Fowler's [Sacrificial Architecture](https://martinfowler.com/bliki/SacrificialArchitecture.html) argues that an initial architecture can deliver value even when later requirements justify replacing it. Fowler also keeps internal quality and modularity central to graceful replacement. The article does not make a rewrite mandatory, and it warns that premature distribution adds complexity.
@@ -45,7 +47,7 @@ Inside a single JVM writer, memory discipline matters as much as raw speed. Mich
 
 One active writer is the baseline. Restart recovery can replay a local write-ahead log. After the active machine is lost, a local log cannot recover acknowledged orders: the log is on the lost machine.
 
-A standby therefore needs three things: a log replicated to the standby, a rule that lets only one writer run during a takeover, and a stated amount of tolerated loss and downtime. None of the three is designed, built or tested.
+A standby therefore needs three things: a log replicated to the standby, a rule that lets only one writer run during a takeover, and a stated amount of tolerated loss and downtime. None of the three is designed, built or tested. Following static-stability and Arm64/JDK 25 guidance in [performance and observability practices](../performance-and-observability.md), the standby should stay pre-provisioned rather than scaling during an outage, and GC/JIT choices should be measured on target hardware rather than copied from defaults.
 
 ## When to move to partitioned streams
 
@@ -85,6 +87,8 @@ Splitting state across two keys leaves six obligations:
 - Pending duplicates (`in-flight-duplicate`): the dedup owner marks an unseen `order_id` as pending, parks repeats until the final quote returns, and replays that quote without reserving capacity twice.
 - Durable handoff (`idempotent-handoff`): an allocator stores the capacity update and the result together. A retry replays the stored result and never allocates again. The team must choose and test the store first; recovery is unverified.
 - Global output ordering (`ordered-output`): the output stage emits one result per sequence number, duplicates included, after all earlier sequence numbers have results. A missing number holds up every later line. Recovery must replay that number or fail visibly; it must never skip the gap. Bounded intake supplies backpressure while the gap is unresolved.
+
+For HTTP overload protection (early `503` load shedding vs queueing, client retry budgets with jitter, and why stateful hub ownership favours hub-partitioned cells over shuffle sharding), see [performance and observability practices](../performance-and-observability.md). Whether to adopt early `503` load shedding in the HTTP contract remains Thomas's product decision.
 
 ## Live quotes, replay and analytical archives
 

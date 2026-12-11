@@ -1,0 +1,17 @@
+# Load, proxy and profiling tools for this spike only. The judged ./run.sh setup reads
+# last_minute/mise.toml and never installs these.
+[tools]
+# Open-model load generator (constant-arrival-rate executor).
+"aqua:grafana/k6" = "0.57.0"
+# Local load balancer: prebuilt darwin/linux binary, no compiler or system toolchain.
+"aqua:caddyserver/caddy" = "2.11.9"
+# CPU and allocation profiler for the JVM under load.
+"github:async-profiler/async-profiler" = { version = "4.2", matching = "macos" }
+
+# Build tool for the Gatling comparison. Maven Central copy, checksum-pinned; the
+# archive.apache.org copy used by the registry timed out during install.
+[tools."http:maven"]
+version = "3.9.9"
+url = "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/{{ version }}/apache-maven-{{ version }}-bin.tar.gz"
+checksum = "sha512:a555254d6b53d267965a3404ecb14e53c3827c09c3b94b5678835887ab404556bfaf78dcfe03ba76fa2508649dca8531c74bca4d5846513522404d48e8c4ac8b"
+bin_path = "apache-maven-{{ version }}/bin"
