@@ -46,6 +46,12 @@
       (is (nil? (:distance_km q-pre)))
       (is (= 37000 (:total q-pre))))))
 
+(deftest shortest-route-can-fit-even-if-a-detour-exceeds-long
+  (let [graph {"a" [["b" 25] ["c" 35]]
+               "b" [["a" 25] ["c" Long/MAX_VALUE]]
+               "c" [["a" 35] ["b" Long/MAX_VALUE]]}]
+    (is (= 35 (routes/shortest-route-km graph "a" "c")))))
+
 (deftest hub-dispatch-fills-exact-capacity-slips-across-board-increase-and-checks-too-heavy-on-order-date
   (let [tight-rules
         (assoc sample-rules
@@ -76,6 +82,26 @@
     (is (= "rejected" (:status q3)))
     (is (= "TOO_HEAVY" (:reason q3)))
     (is (= "2025-06-29" (:pickup_date q4)))))
+
+(deftest large-orders-check-remaining-room-before-adding-booked-grams
+  (let [day (LocalDate/parse "2025-06-28")
+        rules (assoc sample-rules :capacity-index
+                     (temporal/make-board-index
+                      [(assoc-in (temporal/board-on-or-before (:capacity-index sample-rules) day)
+                                 [:motorbike-g "bình dương"] 9000000000000000000)]))
+        address {:ward "Phú Cường" :district "Thủ Dầu Một" :province "Bình Dương"}
+        orders (mapv (fn [[id grams]]
+                       (norm/parse-order {:order_id id :created_at (str day)
+                                          :weight_g grams :from address :to address}))
+                     [["fits" 5000000000000000000]
+                      ["slips" 5000000000000000000]
+                      ["exact" 4000000000000000000]])
+        pickups (fn [quotes] (mapv :pickup_date quotes))
+        expected ["2025-06-28" "2025-06-29" "2025-06-28"]
+        state (dispatch/make-stream-state rules)]
+    (testing "the second order slips and leaves the remaining four quintillion grams free"
+      (is (= expected (pickups (mapv #(dispatch/dispatch-order! rules state %) orders))))
+      (is (= expected (pickups (dispatch/quote-orders-pure rules orders)))))))
 
 (deftest backward-compatibility-preserves-pre-merger-price-and-matches-old-and-new-addresses-post-merger
   (testing "rule 1: pre-merger order can slip past merger day while retaining its lane, base, surcharge, and total"
