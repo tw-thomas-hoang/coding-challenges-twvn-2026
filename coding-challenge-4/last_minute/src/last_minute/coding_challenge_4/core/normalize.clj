@@ -27,14 +27,22 @@
    [:district [:maybe :string]]
    [:ward [:maybe :string]]])
 
+(defn- positive-integer? [v]
+  (and (integer? v) (pos? v)))
+
+;; Valid intake may exceed the bounded domain record. Pricing rejects the marker only
+;; after earlier checks; accepted capacity boards hold signed-long grams.
+(def WeightIntakeSchema
+  [:maybe [:or domain/WeightGramsSchema [:= :weight/above-long-range]]])
+
 (def DimensionsSchema
   [:or
    [:= :dims/absent]
    [:= :dims/invalid]
    [:map
-    [:length-cm [:int {:min 1}]]
-    [:width-cm [:int {:min 1}]]
-    [:height-cm [:int {:min 1}]]]])
+    [:length-cm [:fn positive-integer?]]
+    [:width-cm [:fn positive-integer?]]
+    [:height-cm [:fn positive-integer?]]]])
 
 (def ParsedOrderSchema
   [:map
@@ -42,16 +50,16 @@
    [:created-at [:fn {:error/message "expected LocalDate"} #(instance? LocalDate %)]]
    [:from AddressSchema]
    [:to AddressSchema]
-   [:weight [:maybe domain/WeightGramsSchema]]
+   [:weight WeightIntakeSchema]
    [:dimensions DimensionsSchema]])
 
 (defn- valid-dimensions-value? [v]
   (or (= :dims/absent v)
       (= :dims/invalid v)
       (and (map? v)
-           (int? (:length-cm v)) (pos? (long (:length-cm v)))
-           (int? (:width-cm v)) (pos? (long (:width-cm v)))
-           (int? (:height-cm v)) (pos? (long (:height-cm v))))))
+           (positive-integer? (:length-cm v))
+           (positive-integer? (:width-cm v))
+           (positive-integer? (:height-cm v)))))
 
 (defn normalize-name
   "Normalizes an administrative name in the brief's four steps:
@@ -113,6 +121,27 @@
 
 (m/=> parse-pos-whole [:=> [:cat :any] [:maybe [:int {:min 1}]]])
 
+(defn- parse-measurement
+  "Returns an exact positive integer for whole JSON measurement `v`, or nil.
+  Keeps the bounded parser's Long result when available; retains larger integers
+  for baseline intake without changing parse-pos-whole's extension contract."
+  [v]
+  (or (parse-pos-whole v)
+      (cond
+        (instance? BigDecimal v)
+        (let [^BigDecimal bd v]
+          (when (and (pos? (.signum bd))
+                     (<= (.scale (.stripTrailingZeros bd)) 0))
+            (.toBigIntegerExact bd)))
+
+        (instance? BigInteger v)
+        (when (pos? (.signum ^BigInteger v)) v)
+
+        (instance? clojure.lang.BigInt v)
+        (when (pos? v) v)
+
+        :else nil)))
+
 (defn parse-address
   "Raw 3-field projection for structured addresses (extension seam for upstream address-nlp).
   Does not normalize or validate names; normalization and mapping run later in core.pricing.
@@ -128,7 +157,8 @@
 (defn parse-dimensions
   "Parses optional parcel dimensions into a closed union:
   :dims/absent (all three omitted/nil), :dims/invalid (partial or non-positive/fractional),
-  or {:length-cm pos-int :width-cm pos-int :height-cm pos-int}. Never returns nil."
+   or a map of exact positive integers (:length-cm, :width-cm, :height-cm).
+   Dimension values may exceed signed long; never returns nil."
   [raw]
   {:post [(valid-dimensions-value? %)]}
   (let [l (:length_cm raw)
@@ -136,9 +166,9 @@
         h (:height_cm raw)]
     (if (and (nil? l) (nil? w) (nil? h))
       :dims/absent
-      (let [pl (parse-pos-whole l)
-            pw (parse-pos-whole w)
-            ph (parse-pos-whole h)]
+      (let [pl (parse-measurement l)
+            pw (parse-measurement w)
+            ph (parse-measurement h)]
         (if (and pl pw ph)
           {:length-cm pl :width-cm pw :height-cm ph}
           :dims/invalid)))))
@@ -148,20 +178,26 @@
 (defn parse-order
   "Returns a parsed intake map for `raw` matching ParsedOrderSchema.
   Requires string :order_id and parseable ISO :created_at (malformed dates throw; invalid
-  IDs fail :post while *assert* is enabled). Invalid weight becomes nil and missing/invalid
-  dimensions become :dims/absent or :dims/invalid for later precedence checks."
+  IDs fail :post while *assert* is enabled). Invalid weight becomes nil; valid weight above
+  signed long becomes :weight/above-long-range. Dimensions follow DimensionsSchema.
+  Intake states defer business rejection to the ordered pricing checks."
   [raw]
   {:post [(map? %)
           (string? (:order-id %))
           (instance? LocalDate (:created-at %))
-          (or (nil? (:weight %)) (instance? WeightGrams (:weight %)))
+          (or (nil? (:weight %))
+              (= :weight/above-long-range (:weight %))
+              (instance? WeightGrams (:weight %)))
           (valid-dimensions-value? (:dimensions %))]}
-  (let [w (parse-pos-whole (:weight_g raw))]
+  (let [w (parse-measurement (:weight_g raw))]
     {:order-id (:order_id raw)
      :created-at (LocalDate/parse ^String (:created_at raw))
      :from (parse-address (:from raw))
      :to (parse-address (:to raw))
-     :weight (when w (domain/weight-grams w))
+     :weight (when w
+               (if (<= w Long/MAX_VALUE)
+                 (domain/weight-grams (long w))
+                 :weight/above-long-range))
      :dimensions (parse-dimensions raw)}))
 
 (m/=> parse-order [:=> [:cat :map] ParsedOrderSchema])

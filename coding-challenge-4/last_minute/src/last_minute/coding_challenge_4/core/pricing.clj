@@ -13,24 +13,27 @@
 
 (defn volumetric-weight-g
   "Returns ceil(`length-cm` * `width-cm` * `height-cm` / 5) in grams.
-  Requires positive centimetre dimensions whose product and product + 4 fit in signed long."
-  ^long [{:keys [length-cm width-cm height-cm]}]
-  (let [prod (* (long length-cm) (long width-cm) (long height-cm))]
-    (quot (+ prod 4) 5)))
+  Requires exact positive integer centimetre dimensions. Returns an exact integer;
+  multiplication promotes beyond signed long only when needed."
+  [{:keys [length-cm width-cm height-cm]}]
+  (let [prod (*' length-cm width-cm height-cm)
+        whole (quot prod 5)]
+    (if (zero? (rem prod 5)) whole (inc whole))))
 
 (defn chargeable-weight-g
-  "Returns `weight` or a greater volumetric WeightGrams computed from `dimensions`.
-  Requires `weight` to be WeightGrams and `dimensions` to be :dims/absent or a valid
-  dimensions map; callers must reject :dims/invalid before calling."
-  ^WeightGrams [^WeightGrams weight dimensions]
-  {:pre [(instance? WeightGrams weight)]}
-  (if (= :dims/absent dimensions)
+  "Returns chargeable WeightGrams, or :weight/above-long-range when unrepresentable.
+  Requires `weight` to be WeightGrams or that marker and `dimensions` to be :dims/absent
+  or a valid DimensionsSchema map. Callers must reject invalid intake first."
+  [weight dimensions]
+  {:pre [(or (instance? WeightGrams weight) (= :weight/above-long-range weight))]}
+  (if (or (= :weight/above-long-range weight) (= :dims/absent dimensions))
     weight
     (let [vol (volumetric-weight-g dimensions)
-          act (.g weight)]
-      (if (> vol act)
-        (domain/weight-grams vol)
-        weight))))
+          act (.g ^WeightGrams weight)]
+      (cond
+        (> vol Long/MAX_VALUE) :weight/above-long-range
+        (> vol act) (domain/weight-grams (long vol))
+        :else weight))))
 
 (defn compute-base-fee
   "Returns MoneyVnd base fee for `lane` and `chargeable` using normalized `fees`.
@@ -210,7 +213,8 @@
         origin-prov (:province from-addr)
         order-day-hub (hub-name-for-day rules vehicle origin-prov post-merger? created)
         order-day-cap (daily-capacity-g rules vehicle order-day-hub created)]
-    (if (> (.g chargeable) order-day-cap)
+    (if (or (= :weight/above-long-range chargeable)
+            (> (.g ^WeightGrams chargeable) order-day-cap))
       (reject order :reason/too-heavy)
       (let [base (compute-base-fee fees lane chargeable)
             surcharge (compute-fuel-surcharge fees vehicle fuel-board base)
