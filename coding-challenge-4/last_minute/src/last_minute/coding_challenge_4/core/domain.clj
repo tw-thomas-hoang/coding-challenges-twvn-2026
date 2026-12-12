@@ -15,16 +15,20 @@
 
 ;; Units: MoneyVnd (:vnd in VND), WeightGrams (:g in grams), DistanceKm (:km in km).
 ;; Construct via checked functions below; HubKey is unused at runtime (vector keys are used).
-(defrecord MoneyVnd [^long vnd])
+(defrecord MoneyVnd [vnd])
 (defrecord WeightGrams [^long g])
 (defrecord DistanceKm [^long km])
 (defrecord HubKey [slot hub-name day])
 
+(defn- non-negative-integer? [n]
+  (and (integer? n) (not (neg? n))))
+
 (defn money-vnd
-  "Returns MoneyVnd for non-negative fixed-precision integer `n` in VND."
+  "Returns MoneyVnd for a non-negative integer `n` in VND.
+  Stores fixed-precision inputs as Long and preserves exact larger integers."
   ^MoneyVnd [n]
-  {:pre [(int? n) (>= (long n) 0)]}
-  (->MoneyVnd (long n)))
+  {:pre [(non-negative-integer? n)]}
+  (->MoneyVnd (if (int? n) (long n) n)))
 
 (defn weight-grams
   "Returns WeightGrams for non-negative fixed-precision integer `n` in grams."
@@ -50,7 +54,8 @@
 (def WeightGramsSchema [:fn {:error/message "expected WeightGrams"} #(instance? WeightGrams %)])
 (def DistanceKmSchema [:fn {:error/message "expected DistanceKm"} #(instance? DistanceKm %)])
 
-(m/=> money-vnd [:=> [:cat [:int {:min 0}]] MoneyVndSchema])
+(m/=> money-vnd [:=> [:cat [:fn {:error/message "expected non-negative whole VND"}
+                                 non-negative-integer?]] MoneyVndSchema])
 (m/=> weight-grams [:=> [:cat [:int {:min 0}]] WeightGramsSchema])
 (m/=> distance-km [:=> [:cat [:int {:min 0}]] DistanceKmSchema])
 

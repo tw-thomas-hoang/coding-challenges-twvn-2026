@@ -37,8 +37,8 @@
 
 (defn compute-base-fee
   "Returns MoneyVnd base fee for `lane` and `chargeable` using normalized `fees`.
-  Charges the first block plus ceiling-counted extra blocks. Requires a configured `lane`,
-  positive block sizes, and arithmetic within signed long range."
+  Charges the first block plus one fee per started extra block.
+  Requires a configured `lane` and positive block sizes in grams."
   ^MoneyVnd [fees lane ^WeightGrams chargeable]
   {:pre [(instance? WeightGrams chargeable)]}
   (let [cfg (get-in fees [:lanes lane])
@@ -50,8 +50,8 @@
     (if (<= g first-g)
       (domain/money-vnd first-fee)
       (let [over (- g first-g)
-            blocks (quot (+ over (dec extra-g)) extra-g)]
-        (domain/money-vnd (+ first-fee (* blocks per-extra)))))))
+            blocks (quot (+' over (dec extra-g)) extra-g)]
+        (domain/money-vnd (+' first-fee (*' blocks per-extra)))))))
 
 (defn compute-fuel-surcharge
   "Returns MoneyVnd surcharge on `base-money` using normalized `fees`, `vehicle`, and
@@ -66,15 +66,16 @@
       (domain/money-vnd 0)
       (let [steps (quot (- price ref-price) 1000)
             pct (min (long (:cap-percent fees))
-                     (* steps (long (:surcharge-percent-per-step fees))))]
-        (domain/money-vnd (quot (* (.vnd base-money) pct) 100))))))
+                     (*' steps (long (:surcharge-percent-per-step fees))))]
+        (domain/money-vnd (quot (*' (.vnd base-money) pct) 100))))))
 
 (defn compute-total
-  "Computes base + surcharge rounded half-up to the nearest 1,000 VND."
+  "Returns MoneyVnd for the sum of `base-money` and `surcharge-money`,
+  rounded half up to the nearest 1,000 VND. Both arguments must be MoneyVnd."
   ^MoneyVnd [^MoneyVnd base-money ^MoneyVnd surcharge-money]
   {:pre [(instance? MoneyVnd base-money) (instance? MoneyVnd surcharge-money)]}
-  (let [raw (+ (.vnd base-money) (.vnd surcharge-money))]
-    (domain/money-vnd (* 1000 (quot (+ raw 500) 1000)))))
+  (let [raw (+' (.vnd base-money) (.vnd surcharge-money))]
+    (domain/money-vnd (*' 1000 (quot (+' raw 500) 1000)))))
 
 (m/=> compute-total [:=> [:cat domain/MoneyVndSchema domain/MoneyVndSchema] domain/MoneyVndSchema])
 
