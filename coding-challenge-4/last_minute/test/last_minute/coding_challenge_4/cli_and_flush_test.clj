@@ -58,6 +58,69 @@
               final-quote]
              (mapv #(jsonista/read-value % read-mapper) (str/split-lines (.toString sw))))))))
 
+(deftest large-prices-follow-the-brief-and-reach-json-as-exact-integers
+  (let [tmp-dir (.toFile (Files/createTempDirectory "cc4-money-test-"
+                                                   (make-array FileAttribute 0)))
+        input (str (jsonista/write-value-as-string
+                    {:order_id "large-price" :created_at "2025-06-30" :weight_g 2200
+                     :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+                     :to {:province "Hồ Chí Minh" :district "Quận 1" :ward "Bến Nghé"}})
+                   "\n")
+        original-fees (jsonista/read-value (io/file "../data/fees.json") read-mapper)
+        original-fuel (jsonista/read-value (io/file "../data/fuel-prices.json") read-mapper)
+        largest Long/MAX_VALUE]
+    (try
+      (doseq [f ["provinces.json" "regions.json" "capacity.json" "mapping.csv" "roads.json"]]
+        (io/copy (io/file "../data" f) (io/file tmp-dir f)))
+      ;; Expected amounts follow brief 2.2 steps 2–4. The weight and addresses stay fixed
+      ;; so each data change isolates a pricing boundary without changing dispatch.
+      (doseq [[label fee-changes lane-changes diesel expected]
+              [["control" {} {} 19707 [45000 1350 46000]]
+               ["one started extra block with a large block size"
+                {:extra_block_g largest} {} 19707 [35000 1050 36000]]
+               ["fuel cap applies after two full steps"
+                {:surcharge_percent_per_step largest} {} 20000 [45000 6750 52000]]
+               ["surcharge numerator exceeds long before division"
+                {} {:first_block 4000000000000000000} 19707
+                [4000000000000015000 120000000000000450 4120000000000015000]]
+               ["total below the limit rounds down despite the large rounding offset"
+                {:cap_percent 0} {:first_block 9223372036854775407 :per_extra_block 0} 19707
+                [9223372036854775407 0 9223372036854775000]]
+               ["extra-block fees alone exceed long"
+                {:cap_percent 0} {:per_extra_block largest} 19707
+                [27670116110564357421N 0 27670116110564357000N]]
+               ["first fee plus extra fees exceeds long"
+                {:cap_percent 0} {:first_block largest} 19707
+                [9223372036854790807N 0 9223372036854791000N]]
+               ["surcharge itself exceeds long"
+                {:cap_percent 300 :surcharge_percent_per_step 300} {:first_block 4000000000000000000} 19707
+                [4000000000000015000 12000000000000045000N 16000000000000060000N]]
+               ["base and surcharge each fit, but their sum exceeds long"
+                {} {:first_block 9000000000000000000} 19707
+                [9000000000000015000 270000000000000450 9270000000000015000N]]
+               ["base fits, but rounding up exceeds long"
+                {:cap_percent 0} {:first_block largest :per_extra_block 0} 19707
+                [9223372036854775807 0 9223372036854776000N]]]]
+        (testing label
+          (jsonista/write-value (io/file tmp-dir "fees.json")
+                                (-> original-fees
+                                    (merge fee-changes)
+                                    (update-in [:lanes :SAME_REGION] merge lane-changes)))
+          (jsonista/write-value (io/file tmp-dir "fuel-prices.json")
+                                (assoc-in original-fuel [0 :diesel] diesel))
+          (let [rules (data/load-rules (.getAbsolutePath tmp-dir))
+                sw (StringWriter.)]
+            (is (= ["quoted" expected true]
+                   (do
+                     (stream/process-stream-fast! rules (BufferedReader. (StringReader. input))
+                                                  (BufferedWriter. sw))
+                     (let [quote (jsonista/read-value (str sw) read-mapper)
+                           amounts (mapv quote [:base :surcharge :total])]
+                       [(:status quote) amounts (every? integer? amounts)])))))))
+      (finally
+        (doseq [f (reverse (file-seq tmp-dir))]
+          (.delete ^java.io.File f))))))
+
 (deftest wire-json-preserves-brief-key-order-and-integer-numbers
   (let [input (str "{\"order_id\":\"order-0001\",\"created_at\":\"2025-06-30\",\"weight_g\":1500,"
                    "\"from\":{\"ward\":\"Phú Cường\",\"district\":\"Thủ Dầu Một\",\"province\":\"Bình Dương\"},"

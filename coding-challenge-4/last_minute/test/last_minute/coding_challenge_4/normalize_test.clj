@@ -55,11 +55,14 @@
   (testing "valid money, weight, and distance values construct typed records"
     (is (= 35000 (:vnd (domain/money-vnd 35000))))
     (is (= 0 (:vnd (domain/money-vnd 0))))
+    (is (= 9223372036854775808N (:vnd (domain/money-vnd 9223372036854775808N))))
     (is (= 1500 (:g (domain/weight-grams 1500))))
     (is (= 0 (:km (domain/distance-km 0)))))
 
   (testing "negative numbers and wrong types fail record constructors loudly"
     (is (thrown? Throwable (domain/money-vnd -1)))
+    (is (thrown? Throwable (domain/money-vnd -9223372036854775809N)))
+    (is (thrown? Throwable (domain/money-vnd 1.5M)))
     (is (thrown? Throwable (domain/weight-grams -5)))
     (is (thrown? Throwable (domain/distance-km -1)))
     (is (thrown? Throwable (apply domain/money-vnd ["35000"])))))
