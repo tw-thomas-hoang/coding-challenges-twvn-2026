@@ -90,6 +90,16 @@ Grace gave Codex the official brief, the repository's agent instructions and sco
 
 One lesson was to distinguish an intermediate overflow from an output the current type cannot hold. A fuel surcharge can fit in a signed integer even when its numerator does not. A rounded total can exceed that limit even when its base fee fits. The tests check both cases and read back the exact integers the engine writes.
 
+The assistant initially named a test helper `quote`, which is a Clojure special form. The new test returned data without calling dispatch, and its pickup and fare assertions failed. The assistant renamed the helper, kept the expected results and reran the test. Both scenarios also passed through the CLI and matched the Python oracle.
+
+| Change | Failing test commit | Passing implementation commit |
+| --- | --- | --- |
+| Exact measurements and volume | `b54d016` | `9643a09` |
+| Exact monetary arithmetic | `7d4f2ac` | `6342ca4` |
+| Dispatch and route intermediate overflow | `dbfdfb2` | `5ae1f4c` |
+
+Each failing commit changes tests only. Each implementation is its direct child and keeps the tests unchanged. The temporal transition coverage in `5d094b2` passed against existing behaviour. Keep the test-first pairs in the submitted history so reviewers can inspect the evidence.
+
 ## Still to add
 
 - **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).

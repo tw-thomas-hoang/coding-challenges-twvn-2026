@@ -54,6 +54,10 @@ mise exec -- bb bench:load --with-oracle
 
 On the default `../load` fixture, `load_bench.clj` asserts SHA-256 `320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4` directly (pass `--expected-sha <sha>` for a custom pin, or a custom load directory / `--no-expected-sha` for replacement judge data), and `--with-oracle` fails loudly on any engine/oracle SHA-256 or line-count mismatch.
 
+For release verification, record the exact commit with `git rev-parse HEAD` in a clean checkout of the integrated branch. Run setup and the three baseline checks above, then run `mise exec -- bb check:docs` and `mise exec -- bb check:public-safe`. Supply the private denylist outside the repository. A generic-only scan covers paths and leaves the private patterns unchecked. Review Git author and committer metadata separately before making the fork public.
+
+The frozen contribution at `7b6fa3e` has 42 passing engine tests with 367 assertions, and all 19 worked-example blocks pass. The laptop run processed 1,000,000 orders in 10.75 seconds with byte-identical Python oracle output after setup. Record fresh results for the integrated commit and the machine used for the demo. See the [documented limits](../README.md#documented-contract-and-demo-limitations) before using replacement data.
+
 ## Step 4: Verify each current extension
 
 The extensions live behind isolated `deps.edn` aliases (`:ext-http`, `:ext-routing`, `:ext-address-nlp`) and never modify `./run.sh`.
