@@ -82,7 +82,7 @@
       (let [hub (pricing/hub-name-for-day rules vehicle origin-prov post-merger? day)
             used (long (dispatch-state/used-weight cap-book slot hub day))
             cap (capacity-for-day rules vehicle hub day)]
-        (if (<= (+ used wg) cap)
+        (if (<= wg (- cap used))
           (do
             (dispatch-state/record-weight! cap-book slot hub day wg)
             day)
@@ -190,7 +190,7 @@
                               k [slot hub day]
                               used (long (get cap k 0))
                               limit (capacity-for-day rules (:vehicle eval-res) hub day)]
-                          (if (<= (+ used (.g chg)) limit)
+                          (if (<= (.g chg) (- limit used))
                             [day (assoc cap k (+ used (.g chg)))]
                             (recur (temporal/plus-days day 1)))))
                       promised-day (temporal/plus-days pickup-day (long (:total-transit-days eval-res)))
