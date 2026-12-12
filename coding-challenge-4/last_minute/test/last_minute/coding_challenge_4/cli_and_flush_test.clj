@@ -23,6 +23,41 @@
 (defn- extract-json-keys [^String json-line]
   (mapv second (re-seq #"\"([a-z_]+)\"\s*:" json-line)))
 
+(deftest oversized-volume-rejects-without-stopping-the-stream-or-booking-capacity
+  (let [base {:created_at "2025-06-30"
+              :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+              :to {:province "Bình Dương" :district "Thuận An" :ward "Lái Thiêu"}}
+        quoted (assoc base :order_id "first-quoted" :weight_g 15000)
+        oversized (assoc base :order_id "first-rejected" :weight_g 1500
+                             :length_cm Long/MAX_VALUE :width_cm 2 :height_cm 1)
+        orders [quoted oversized
+                (assoc base :order_id "first-rejected" :weight_g 5000)
+                (assoc oversized :order_id "first-quoted")
+                (assoc base :order_id "remaining-room" :weight_g 5000)]
+        input (str (str/join "\n" (map jsonista/write-value-as-string orders)) "\n")
+        sw (StringWriter.)
+        first-quote {:order_id "first-quoted" :status "quoted" :lane "SAME_PROVINCE"
+                     :chargeable_g 15000 :base 134000 :surcharge 4020 :total 138000
+                     :distance_km nil :pickup_date "2025-06-30" :promised_date "2025-07-01"
+                     :duplicate false :reason nil}
+        first-rejection {:order_id "first-rejected" :status "rejected" :lane nil
+                         :chargeable_g nil :base nil :surcharge nil :total nil
+                         :distance_km nil :pickup_date nil :promised_date nil
+                         :duplicate false :reason "TOO_HEAVY"}
+        final-quote {:order_id "remaining-room" :status "quoted" :lane "SAME_PROVINCE"
+                     :chargeable_g 5000 :base 54000 :surcharge 1620 :total 56000
+                     :distance_km nil :pickup_date "2025-06-30" :promised_date "2025-07-01"
+                     :duplicate false :reason nil}]
+    ;; A 15-kg booking leaves 5 kg; rejected orders and both duplicates must take no room.
+    (when (is (= 5 (stream/process-stream-fast! sample-rules
+                                               (BufferedReader. (StringReader. input))
+                                               (BufferedWriter. sw))))
+      (is (= [first-quote first-rejection
+              (assoc first-rejection :duplicate true)
+              (assoc first-quote :duplicate true)
+              final-quote]
+             (mapv #(jsonista/read-value % read-mapper) (str/split-lines (.toString sw))))))))
+
 (deftest wire-json-preserves-brief-key-order-and-integer-numbers
   (let [input (str "{\"order_id\":\"order-0001\",\"created_at\":\"2025-06-30\",\"weight_g\":1500,"
                    "\"from\":{\"ward\":\"Phú Cường\",\"district\":\"Thủ Dầu Một\",\"province\":\"Bình Dương\"},"

@@ -3,10 +3,14 @@
   AC-03 three independent roundings with non-round fees, AC-04 validation precedence,
   and AC-06 merger-day address mapping."
   (:require [clojure.test :refer [deftest is testing]]
+            [jsonista.core :as jsonista]
+            [last-minute.coding-challenge-4.core.dispatch :as dispatch]
             [last-minute.coding-challenge-4.core.domain :as domain]
             [last-minute.coding-challenge-4.core.normalize :as norm]
             [last-minute.coding-challenge-4.core.pricing :as pricing]
-            [last-minute.coding-challenge-4.shell.data :as data])
+            [last-minute.coding-challenge-4.core.temporal :as temporal]
+            [last-minute.coding-challenge-4.shell.data :as data]
+            [last-minute.coding-challenge-4.shell.stream :as stream])
   (:import [java.time LocalDate]))
 
 (def ^:private sample-rules (data/load-rules "../data"))
@@ -21,7 +25,74 @@
     (is (= 1 (pricing/volumetric-weight-g {:length-cm 1 :width-cm 1 :height-cm 3})))
     (is (= 1 (pricing/volumetric-weight-g {:length-cm 1 :width-cm 1 :height-cm 4})))
     (is (= 1 (pricing/volumetric-weight-g {:length-cm 1 :width-cm 1 :height-cm 5})))
-    (is (= 2 (pricing/volumetric-weight-g {:length-cm 1 :width-cm 1 :height-cm 6})))))
+    (is (= 2 (pricing/volumetric-weight-g {:length-cm 1 :width-cm 1 :height-cm 6}))))
+
+  (testing "2.2: exact volume survives an overflowing product"
+    (is (= 3689348814741910323
+           (pricing/volumetric-weight-g {:length-cm Long/MAX_VALUE :width-cm 2 :height-cm 1}))))
+
+  (testing "2.2: ceiling division does not overflow at product + 4"
+    (is (= 1844674407370955162
+           (pricing/volumetric-weight-g {:length-cm Long/MAX_VALUE :width-cm 1 :height-cm 1})))))
+
+(deftest oversized-measurements-retain-validity-and-brief-rejection-order
+  (let [huge (biginteger "9223372036854775808")
+        base {:order_id "measurement-contract" :created_at "2025-06-30" :weight_g 1500
+              :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+              :to {:province "Hồ Chí Minh" :district "Quận 1" :ward "Bến Nghé"}}
+        overflow-dims {:length_cm Long/MAX_VALUE :width_cm 2 :height_cm 1}]
+    (doseq [[label changes reason]
+            [["2.7/2.3: positive whole weight above long is TOO_HEAVY"
+              {:weight_g huge} :reason/too-heavy]
+             ["2.7/2.3: exact .0 weight above long is also TOO_HEAVY"
+              {:weight_g 9223372036854775808.0M} :reason/too-heavy]
+             ["2.7/2.3: positive whole dimensions above long are valid"
+              {:length_cm huge :width_cm 1 :height_cm 1} :reason/too-heavy]
+             ["2.2: partial dimensions beat TOO_HEAVY for valid huge weight"
+              {:weight_g huge :length_cm 1} :reason/bad-dimensions]
+             ["2.7: a huge fractional weight remains BAD_WEIGHT"
+              {:weight_g 9223372036854775808.1M} :reason/bad-weight]
+             ["2.4: mapping failure beats TOO_HEAVY"
+              {:created_at "2025-07-07" :weight_g huge
+               :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "NoSuchWard"}}
+              :reason/unknown-ward]
+             ["2.5: missing route beats TOO_HEAVY"
+              {:created_at "2025-09-08" :weight_g huge
+               :from {:province "An Giang" :ward "Phú Quốc"}
+               :to {:province "Hồ Chí Minh" :ward "Sài Gòn"}}
+              :reason/no-route]
+             ["2.2: missing fuel board beats overflowing volume"
+              (assoc overflow-dims :created_at "2025-06-25") :reason/no-price-board]
+             ["2.2: genuinely invalid weight beats overflowing volume"
+              (assoc overflow-dims :weight_g 0) :reason/bad-weight]
+             ["2.2/2.3: valid final volume above long is TOO_HEAVY"
+              {:length_cm Long/MAX_VALUE :width_cm Long/MAX_VALUE :height_cm 1}
+              :reason/too-heavy]]]
+      (testing label
+        (let [order (norm/parse-order
+                     (stream/read-json-line (jsonista/write-value-as-string (merge base changes))))]
+          (is (= {:status :rejected :reason reason}
+                 (select-keys (pricing/evaluate-order sample-rules order) [:status :reason]))))))))
+
+(deftest dimension-above-long-can-produce-a-quotable-bounded-weight
+  (let [boards (mapv (fn [day]
+                       (assoc-in (temporal/board-on-or-before (:capacity-index sample-rules) day)
+                                 [:truck-g "nam"] 2000000000000000000))
+                     [(LocalDate/parse "2025-06-01") (LocalDate/parse "2025-07-01")])
+        rules (-> sample-rules
+                  (assoc-in [:fees :first-block-g] Long/MAX_VALUE)
+                  (assoc :capacity-index (temporal/make-board-index boards)))
+        raw {:order_id "large-dimension-fits" :created_at "2025-06-30" :weight_g 1500
+             :length_cm 9223372036854775808.0M :width_cm 1 :height_cm 1
+             :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+             :to {:province "Hồ Chí Minh" :district "Quận 1" :ward "Bến Nghé"}}
+        order (norm/parse-order (stream/read-json-line (jsonista/write-value-as-string raw)))]
+    ;; The large first block keeps fees small while exercising oversized dimensions.
+    (is (= {:order_id "large-dimension-fits" :status "quoted" :lane "SAME_REGION"
+            :chargeable_g 1844674407370955162 :base 30000 :surcharge 900 :total 31000
+            :distance_km nil :pickup_date "2025-06-30" :promised_date "2025-07-02"
+            :duplicate false :reason nil}
+           (dispatch/dispatch-order! rules (dispatch/make-stream-state rules) order)))))
 
 (deftest base-fee-counts-started-blocks-surcharge-floors-and-total-rounds-half-up
   (let [non-round-fees {:first-block-g 1000
