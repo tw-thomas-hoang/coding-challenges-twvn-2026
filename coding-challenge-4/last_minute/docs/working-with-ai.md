@@ -23,7 +23,7 @@ flowchart LR
   coord -->|"commits verified slices"| repo["Git history (no backdating)"]
 ```
 
-Not shown: book lookups in NotebookLM (one book per query) and Grace's separate workflow (listed under Still to add).
+The diagram covers Thomas's rebuild. Grace's follow-up workflow appears near the end of this document.
 
 | Role | Tooling | Files or scope owned | What the role produced |
 | --- | --- | --- | --- |
@@ -84,9 +84,14 @@ The routing extension shows how the team used agents when the question was bigge
 
 Mistake 7, found in this work: **the coordinator's first routing brief was too wide.** It asked for a van tier and a truck-plus-motorbike split. Thomas cut the scope after the agent had started, so the agent built both and then removed them; its journal shows the trimming slices. A later ownership note also sat in the busy tab's queue until the coordinator forced delivery. Settling scope with Thomas before launching an agent would have saved the rework.
 
-## Still to add (2026-12-10)
+## Grace's requirements and correctness review
 
-- **Grace's workflow.** The coordinator does not have visibility into Grace's own AI setup, prompts, or checks. Grace will add her section here directly.
+Grace gave Codex the official brief, the repository's agent instructions and scoped work packages. She reviewed the first regression proposal and approved widening the checked money record after the assistant reproduced a valid quote that exceeded signed 64-bit VND. Codex traced the requirements, built temporary datasets, wrote the regressions and ran the engine against the Python oracle. The local Git history preserves the separate failing test and implementation commits for measurements, money, dispatch and routing. It records results for those changes only.
+
+One lesson was to distinguish an intermediate overflow from an output the current type cannot hold. A fuel surcharge can fit in a signed integer even when its numerator does not. A rounded total can exceed that limit even when its base fee fits. The tests check both cases and read back the exact integers the engine writes.
+
+## Still to add
+
 - **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).
 - **Split-delivery decisions.** The split stays a flag in the demo (confirmed by Thomas on 2026-12-11). If the split is ever built, its trigger, the transfer buffer, and what happens when a destination hub is full are still open for the team (see [split linehaul and last mile](extensions/split-linehaul-last-mile.md)).
 - **Demo-day log.** Record how the team uses AI during the 10-minute live rule change at the presentation.

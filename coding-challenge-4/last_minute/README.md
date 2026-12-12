@@ -2,7 +2,9 @@
 
 The `last_minute/` directory holds the Clojure implementation of the coding challenge 4 quote engine (`last-minute.coding-challenge-4`) alongside isolated post-baseline extension demonstrations, architecture decision records (ADRs), experiment records, runnable spikes, and Babashka checks.
 
-The baseline engine clears all 19 worked-example blocks (22 orders) and quotes 1,000,000 orders in under 10 seconds on OpenJDK 25.0.2 with per-line stdout flushing and byte-identical SHA-256 parity (`320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`) against the independent Python oracle.
+Thomas led the Clojure rebuild. Grace led the requirements audit and follow-up correctness work.
+
+The engine clears all 19 worked-example blocks (22 orders) and meets the 60-second budget for 1,000,000 orders on OpenJDK 25.0.2. The load check compares the quote stream with the independent Python oracle and checks that both produce the same SHA-256 (`320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`).
 
 ## Run the judged engine
 
@@ -133,13 +135,17 @@ Baseline measurement intake preserves exact positive whole numbers, including va
 
 Pricing can produce a base fee, surcharge or total above `Long/MAX_VALUE`. The engine writes each as an exact JSON integer. Readers must use an exact integer parser to preserve large amounts. Pricing configuration inputs and capacity-board grams still use signed 64-bit integers.
 
+Three numeric limits remain for custom data. A capacity board whose kilograms overflow signed 64-bit grams fails at startup. A shortest route longer than signed 64-bit kilometres fails at quote time, even though the search can compare larger detours. Transit settings that overflow the day count or the Java calendar also fail at quote time. The brief supplies no numeric ceiling or rejection reason for these cases. The official examples and load data stay within the supported ranges.
+
+The JSON reader limits number token length. A valid 1,001-digit integer weight fails during parsing before it can reach the capacity check. The brief does not specify a token length limit or a rejection reason for that case.
+
 In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). Similarly, `ext.address-nlp/load-gazetteer` seeds ward-only rows from `data/ext/wards.csv` across known districts of the same city, so conflicting `(district, ward)` combinations whose ward appears in `wards.csv` can match deterministically (inferred from source).
 
 ## Working with AI
 
 Thomas coordinated the rebuild through `omp` and `herdr`, giving each agent named files and keeping repository-level rules in [the repository agent guide](AGENTS.md) and scrubbed task briefs in [docs/ai-briefs/README.md](docs/ai-briefs/README.md). Agents prototyped measurable choices in `$TMPDIR`, drafted ADRs and experiment records, ran Babashka verification scripts, and rebuilt the engine test-first slice by slice. Thomas made every product, policy, and taste decision, reviewed drafts, and approved what entered the repository.
 
-The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumented tests, byte-identical parity against an independent Python oracle on 1,000,000 orders, Babashka link and publication-safety checks, and read-only reviews by a different vendor's model. See [Working with AI](docs/working-with-ai.md) for the full log, all mistakes found and fixed during the rebuild, and open items (including Grace's own workflow, still to be added).
+The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumented tests, byte-identical parity against an independent Python oracle on 1,000,000 orders, Babashka link and publication-safety checks, and read-only reviews by a different vendor's model. See [Working with AI](docs/working-with-ai.md) for Thomas's rebuild workflow and Grace's follow-up verification.
 
 ## Further documentation
 
