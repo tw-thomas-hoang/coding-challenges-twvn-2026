@@ -138,6 +138,34 @@
       (is (= q-old q-new))
       (is (= q-old q-mix)))))
 
+(deftest pickup-day-transitions-share-correct-capacity-without-repricing
+  (let [quote-all (fn [orders]
+                    (let [state (dispatch/make-stream-state sample-rules)]
+                      (mapv #(dispatch/dispatch-order! sample-rules state (norm/parse-order %)) orders)))
+        order (fn [id day grams from to]
+                {:order_id id :created_at day :weight_g grams :from from :to to})]
+    (testing "a later-dated arrival books the merged hub before a slipping old order"
+      (let [old {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+            new {:province "Hồ Chí Minh" :ward "Thủ Dầu Một"}
+            ;; The first arrival leaves only 5 kg at the merged hub on July 1.
+            quotes (quote-all [(order "merged" "2025-07-01" 75000 new new)
+                           (order "old-fit" "2025-06-30" 15000 old old)
+                           (order "old-slip" "2025-06-30" 15000 old old)])]
+        (is (= [["2025-07-01" "2025-07-01" "LOCAL" 459000 13770 473000]
+                ["2025-06-30" "2025-06-30" "LOCAL" 99000 2970 102000]
+                ["2025-07-02" "2025-07-02" "LOCAL" 99000 2970 102000]]
+               (mapv (juxt :pickup_date :promised_date :lane :base :surcharge :total) quotes)))))
+    (testing "a pre-roads truck slips into the activation day without changing its quote"
+      (let [from {:province "Đồng Nai" :ward "Trấn Biên"}
+            to {:province "Hồ Chí Minh" :ward "Sài Gòn"}
+            quotes (quote-all [(order "truck-fit" "2025-08-31" 60000 from to)
+                           (order "truck-slip" "2025-08-31" 60000 from to)
+                           (order "bike" "2025-09-01" 1500 from to)])]
+        (is (= [["2025-08-31" "2025-09-02" nil 620000 37200 657000]
+                ["2025-09-01" "2025-09-03" nil 620000 37200 657000]
+                ["2025-09-01" "2025-09-03" 35 35000 1050 36000]]
+               (mapv (juxt :pickup_date :promised_date :distance_km :base :surcharge :total) quotes)))))))
+
 (deftest duplicate-orders-replay-first-quoted-or-rejected-output-without-consuming-capacity
   (let [valid-1 (norm/parse-order
                  {:order_id "dup-q" :created_at "2025-06-30" :weight_g 15000
