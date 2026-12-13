@@ -60,3 +60,9 @@
         (is (= [:deterministic :fallback :district-ward-conflict]
                ((juxt :method :route :reason) result)))
         (is (nil? (get-in result [:address :ward])))))))
+
+(deftest hybrid-keeps-reordered-unambiguous-names-from-bypassing-conflict
+  (let [result (py-anlp/parse-hybrid gaz "7, Ben Nghe, HCM")]
+    (is (= [:deterministic :fallback :district-ward-conflict]
+           ((juxt :method :route :reason) result)))
+    (is (nil? (get-in result [:address :ward])))))

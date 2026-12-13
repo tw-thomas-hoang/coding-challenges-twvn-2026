@@ -82,3 +82,14 @@
             (is (= [:fallback :district-ward-conflict]
                    ((juxt :route :reason) result)))
             (is (nil? (get-in result [:address :ward])))))))))
+
+(deftest reordered-unambiguous-names-do-not-drop-a-known-district
+  (doseq [raw ["7, P. Bến Nghé, HCM" "Q.7, Bến Nghé, HCM" "7, Bến Nghé, HCM"]]
+    (testing raw
+      (let [result (anlp/parse-deterministic gaz raw)]
+        (is (= [:fallback :district-ward-conflict]
+               ((juxt :route :reason) result)))
+        (is (nil? (get-in result [:address :ward]))))))
+  (let [result (anlp/parse-deterministic gaz "1, Bến Nghé, HCM")]
+    (is (= :auto (:route result)))
+    (is (= {:province "hồ chí minh" :district "1" :ward "bến nghé"} (:address result)))))
