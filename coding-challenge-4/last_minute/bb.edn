@@ -206,5 +206,7 @@
                                    (do (binding [*out* *err*] (println "FAIL: Reflection warnings detected."))
                                        (System/exit 1))
                                    :else nil))}
+  ext:address-proposer-eval {:doc "Run the proposer/verifier experiments (held-out set, panel, public data, bridge log, disagreements); flags: --out DIR --ollama MODEL --ollama-n N"
+                             :task (apply shell "clojure" "-M:test:ext-address-nlp-test" "-m" "last-minute.coding-challenge-4.address-proposer-experiments" *command-line-args*)}
   ext:address-eval {:doc "Run Vietnamese address normalisation evaluation (deterministic gazetteer + libpython-clj underthesea fallback)"
                     :task (apply shell "clojure" "-M:ext-address-nlp" "-m" "last-minute.coding-challenge-4.ext.address-nlp-python" *command-line-args*)}}}
