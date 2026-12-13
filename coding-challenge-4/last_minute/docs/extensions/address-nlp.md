@@ -4,10 +4,10 @@
 
 ## Current behavior, entry points, and limits
 
-The Clojure gazetteer (`ext.address-nlp`) preserves `P.` and `Q.` to tell ward and district tokens apart. For old-format input, `mapping.csv` takes precedence over ward-only demo rows. `P. Bến Nghé, Q.1, TP.HCM` resolves, while the same ward in `Q.7` returns `:fallback` with reason `:district-ward-conflict`. The check also applies when known ward and district tokens are reordered, including unprefixed names that identify only one kind of unit. The hybrid parser keeps that abstention. Other low-confidence inputs can use the optional local Python parser (`ext.address-nlp-python`).
+The Clojure gazetteer (`ext.address-nlp`) preserves `P.` and `Q.` to tell ward and district tokens apart. For old-format input, `mapping.csv` takes precedence over ward-only demo rows. `P. Bến Nghé, Q.1, TP.HCM` resolves, while the same ward in `Q.7` returns `:fallback` with reason `:district-ward-conflict`. The check also applies when known ward and district tokens are reordered, including unprefixed names that identify only one kind of unit. The hybrid parser keeps that abstention. Province selection respects administrative tags. `P. Bình Phước` is a ward token. With `Đồng Nai, Bình Phước`, the public mapping supports Đồng Nai as the province and Bình Phước as the ward. If the mapping cannot resolve competing province choices, both modes abstain. Other low-confidence inputs can use the optional local Python parser (`ext.address-nlp-python`).
 
-- `mise exec -- bb ext:setup-address-nlp` prepares the local venv. `mise exec -- bb ext:address-eval` runs the 42 labelled cases. `mise exec -- bb test:address` runs [5 hybrid integration tests with 26 assertions](../../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj).
-- `mise exec -- bb test:engine last-minute.coding-challenge-4.ext-address-nlp-test` runs [5 deterministic tests with 56 assertions](../../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) without the Python venv.
+- `mise exec -- bb ext:setup-address-nlp` prepares the local venv. `mise exec -- bb ext:address-eval` runs the 42 labelled cases. `mise exec -- bb test:address` runs [6 hybrid integration tests with 38 assertions](../../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj).
+- `mise exec -- bb test:engine last-minute.coding-challenge-4.ext-address-nlp-test` runs [6 deterministic tests with 68 assertions](../../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) without the Python venv.
 - **Current limits:** Ward-only rows in `data/ext/wards.csv` extend the demo catalogue. Where the public mapping supplies no old district, the parser can still infer one from the input and the demo data. A final `:fallback` means the parser abstained. A hosted LLM and a human review queue remain proposals.
 
 ## Business requirement and metric to watch
@@ -96,6 +96,6 @@ The hybrid parser uses `underthesea 9.5.0` (`word_tokenize`) and `rapidfuzz 3.14
 | Deterministic | 33 | 32 | 0 | 10 |
 | Hybrid | 39 | 34 | 0 | 8 |
 
-Python ran on 10 cases and recovered 6 exact matches. An exact candidate can still fall below the confidence threshold and count as an abstention. The alias keeps Python out of the mandatory batch loop. The evaluation prints the parse method, confidence and redacted preview, with phone numbers and street numbers masked.
+The province-selection fix (`ddc9bab`) reproduced all counts in this table on the same 42 cases. Python ran on 10 cases and recovered 6 exact matches. An exact candidate can still fall below the confidence threshold and count as an abstention. The alias keeps Python out of the mandatory batch loop. The evaluation prints the parse method, confidence and redacted preview, with phone numbers and street numbers masked.
 
 </details>
