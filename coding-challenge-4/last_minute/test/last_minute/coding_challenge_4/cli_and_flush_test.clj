@@ -3,6 +3,7 @@
   stdout flushing before EOF, caller-relative default ./data resolution, and --trace
   stdout byte-identity. Worked-example coverage lives in `bb test:worked-examples`."
   (:require [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [jsonista.core :as jsonista]
@@ -275,6 +276,55 @@
           (is (zero? (:code traced)) (:err traced))
           (is (= (:out plain) (:out traced)))
           (is (= 1 (count (str/split-lines (slurp trace-file)))))))
+      (finally
+        (doseq [f (reverse (file-seq tmp-dir))]
+          (.delete ^java.io.File f))))))
+
+(deftest cli-road-threshold-changes-active-fuel-and-hub-without-repricing-or-rebooking
+  (let [dong-nai {:province "Đồng Nai" :ward "Trấn Biên"}
+        ho-chi-minh {:province "Hồ Chí Minh" :ward "Sài Gòn"}
+        before {:order_id "before" :created_at "2025-08-31" :weight_g 1500
+                :from dong-nai :to ho-chi-minh}
+        active (assoc before :order_id "active" :created_at "2025-09-01")
+        orders [before active
+                (assoc active :from ho-chi-minh :to dong-nai)
+                (assoc active :order_id "fill" :weight_g 98500)]
+        input (str (str/join "\n" (map jsonista/write-value-as-string orders)) "\n")
+        before-quote {:order_id "before" :status "quoted" :lane "SAME_REGION"
+                      :chargeable_g 1500 :base 35000 :surcharge 2100 :total 37000
+                      :distance_km nil :pickup_date "2025-08-31" :promised_date "2025-09-02"
+                      :duplicate false :reason nil}
+        active-truck (assoc before-quote :order_id "active" :distance_km 35
+                            :pickup_date "2025-09-01" :promised_date "2025-09-03")
+        active-motorbike (assoc active-truck :surcharge 1050 :total 36000)
+        fill-truck (assoc active-truck :order_id "fill" :chargeable_g 98500
+                          :base 1005000 :surcharge 60300 :total 1065000)
+        fill-rejected {:order_id "fill" :status "rejected" :lane nil :chargeable_g nil
+                       :base nil :surcharge nil :total nil :distance_km nil
+                       :pickup_date nil :promised_date nil :duplicate false :reason "TOO_HEAVY"}
+        run-sh (.getCanonicalPath (io/file "run.sh"))
+        tmp-dir (.toFile (Files/createTempDirectory "cc4-road-threshold-test-"
+                                                    (make-array FileAttribute 0)))
+        data-copy (io/file tmp-dir "replacement-data")
+        roads-file (io/file data-copy "roads.json")]
+    (try
+      (.mkdir data-copy)
+      (doseq [f ["fees.json" "provinces.json" "regions.json"
+                 "fuel-prices.json" "capacity.json" "mapping.csv" "roads.json"]]
+        (io/copy (io/file "../data" f) (io/file data-copy f)))
+      (let [roads (jsonista/read-value (slurp roads-file :encoding "UTF-8") read-mapper)]
+        ;; The first truck and the final parcel exactly fill the 100 kg hub on September 1.
+        ;; Rebooking the replay would push the final parcel to the following day.
+        (doseq [[limit active-quote last-quote] [[35 active-motorbike fill-rejected]
+                                                [34 active-truck fill-truck]]]
+          (testing (str "motorbike_max_km = " limit)
+            (spit roads-file (jsonista/write-value-as-string (assoc roads :motorbike_max_km limit))
+                  :encoding "UTF-8")
+            (let [{:keys [exit out err]} (sh/sh run-sh (.getPath data-copy)
+                                                :dir tmp-dir :in input :in-enc "UTF-8" :out-enc "UTF-8")]
+              (is (zero? exit) err)
+              (is (= [before-quote active-quote (assoc active-quote :duplicate true) last-quote]
+                     (mapv #(jsonista/read-value % read-mapper) (str/split-lines out))))))))
       (finally
         (doseq [f (reverse (file-seq tmp-dir))]
           (.delete ^java.io.File f))))))
