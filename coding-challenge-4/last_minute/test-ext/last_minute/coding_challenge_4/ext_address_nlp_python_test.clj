@@ -39,6 +39,15 @@
   [raw]
   (map #(str/join ", " %) (permutations (str/split raw #", "))))
 
+(defn- comma-drops
+  "Returns `raw` with one comma replaced by a space, for each comma that precedes a
+  tagged part (`P.`, `Phường`, `Q.`, `Quận`, `TP.`, `Tỉnh`)."
+  [raw]
+  (let [parts (str/split raw #", ")]
+    (for [i (range 1 (count parts))
+          :when (re-find #"(?iu)^(?:p\.|phường|q\.|quận|tp\.|tỉnh)" (nth parts i))]
+      (str (str/join ", " (subvec parts 0 i)) " " (str/join ", " (subvec parts i))))))
+
 (def ^:private spellings
   "Rewrites the brief allows in input names: case, and Unicode NFD instead of NFC."
   {:upper #(.toUpperCase ^String % Locale/ROOT)
@@ -145,6 +154,19 @@
           :let [rewritten (rewrite raw)]]
     (testing (str seed " as " (name spelling) " " rewritten)
       (is (= :fallback (:route (py-anlp/parse-hybrid gaz rewritten)))))))
+
+(deftest hybrid-keeps-every-explicit-ward-when-a-comma-is-missing
+  (doseq [raw ["Hẻm 4 P. Bình Phước, P. Tân Phú" "Hẻm 4, P. Bình Phước, P. Tân Phú"]]
+    (testing raw
+      (is (= [:deterministic :fallback :ambiguous-province]
+             ((juxt :method :route :reason) (py-anlp/parse-hybrid gaz raw)))))))
+
+(deftest hybrid-missing-comma-never-turns-an-abstention-into-auto
+  (doseq [seed abstaining-addresses
+          ordered (reorderings seed)
+          raw (comma-drops ordered)]
+    (testing (str seed " written as " raw)
+      (is (= :fallback (:route (py-anlp/parse-hybrid gaz raw)))))))
 
 (deftest hybrid-preserves-exact-administrative-conflict-decisions
   (let [result (py-anlp/parse-hybrid gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]
