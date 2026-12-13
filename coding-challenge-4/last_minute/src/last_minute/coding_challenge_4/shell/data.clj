@@ -10,7 +10,7 @@
             [malli.core :as m]
             [malli.error :as me])
   (:import [java.io File]
-           [java.math BigDecimal]
+           [java.math BigDecimal RoundingMode]
            [java.time LocalDate]))
 
 (set! *warn-on-reflection* true)
@@ -68,21 +68,26 @@
 (def ^:private fuel-prices-schema
   [:vector {:min 1} fuel-board-schema])
 
-(def ^:private ^BigDecimal max-capacity-kg (BigDecimal/valueOf Long/MAX_VALUE 3))
+(def ^:private ^BigDecimal one-gram-kg (BigDecimal/valueOf 1 3))
+
+;; The first kilogram value whose whole-gram floor is above signed long.
+(def ^:private ^BigDecimal capacity-kg-limit (.add (BigDecimal/valueOf Long/MAX_VALUE 3) one-gram-kg))
 
 (defn- capacity-grams
-  "Returns signed-long grams for exact non-negative kilograms, or nil outside that domain."
+  "Returns the whole-gram floor of non-negative decimal kilograms, or nil if invalid
+  or outside the signed-long capacity domain."
   [kg]
   (when (or (integer? kg) (instance? BigDecimal kg))
     (let [^BigDecimal amount (bigdec kg)]
-      (when (and (not (neg? (.signum amount))) (not (pos? (.compareTo amount max-capacity-kg))))
-        (let [^BigDecimal exact (.stripTrailingZeros amount)]
-          ;; Check precision before shifting so even tiny exponents cannot expand into a large integer.
-          (when (<= (.scale exact) 3)
-            (.longValueExact (.scaleByPowerOfTen exact 3))))))))
+      (when (and (not (neg? (.signum amount)))
+                 (neg? (.compareTo amount capacity-kg-limit)))
+        ;; A tiny exponent cannot affect a whole-gram comparison. Avoid rescaling it.
+        (if (neg? (.compareTo amount one-gram-kg))
+          0
+          (.longValueExact (.movePointRight (.setScale amount 3 RoundingMode/DOWN) 3)))))))
 
 (def ^:private capacity-kg-schema
-  [:fn {:error/message "expected non-negative kg exactly representable in signed 64-bit whole grams"}
+  [:fn {:error/message "expected non-negative numeric kg with a signed 64-bit whole-gram floor"}
    (comp some? capacity-grams)])
 
 (def ^:private capacity-board-schema
