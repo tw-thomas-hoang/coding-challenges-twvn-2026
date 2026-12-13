@@ -192,3 +192,26 @@
     ;; On 2025-07-15 under shifted merger 2025-08-01, order is still pre-merger SAME_REGION (truck)
     (is (= :lane/same-region (:lane res)))
     (is (= :vehicle/truck (:vehicle res)))))
+
+(deftest space-before-prefix-dot-preserves-pricing-in-both-address-eras
+  (let [old {:province "Hồ Chí Minh" :district "Quận 1" :ward "Bến Nghé"}
+        spaced-province (assoc old :province "TP . Hồ Chí Minh")
+        spaced-district (assoc old :district "Q . 1")
+        merged {:province "TP . Hồ Chí Minh" :ward "Sài Gòn"}
+        quote-one (fn [day from to]
+                    (first
+                     (dispatch/quote-orders-pure
+                      sample-rules
+                      [(norm/parse-order {:order_id "spaced-prefix" :created_at day
+                                          :weight_g 1500 :from from :to to})])))]
+    (doseq [[day from to] [["2025-06-30" spaced-province old]
+                           ["2025-06-30" spaced-district old]
+                           ["2025-07-01" spaced-district merged]
+                           ["2025-07-01" spaced-province merged]]]
+      (testing (str day " " from " -> " to)
+        (is (= {:status "quoted" :reason nil :lane "LOCAL"
+                :base 18000 :surcharge 540 :total 19000
+                :pickup_date day :promised_date day}
+               (select-keys (quote-one day from to)
+                            [:status :reason :lane :base :surcharge :total
+                             :pickup_date :promised_date])))))))
