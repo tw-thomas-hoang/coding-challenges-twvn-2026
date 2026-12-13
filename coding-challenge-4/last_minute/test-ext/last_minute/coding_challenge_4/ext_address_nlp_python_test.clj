@@ -31,7 +31,10 @@
    "Hẻm 4 Thị xã Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 P2, P4, TP.HCM"
    "Hẻm 4 Xã Bình Phước, P. Tân Phú"
-   "Q. Ba Đình, Hà Nội, P. Hàng Đào"])
+   "Q. Ba Đình, Hà Nội, P. Hàng Đào"
+   "Số 5, P. Võ Thị Sáu, Quận 3, TP.HCM"
+   ;; The parenthesis keeps Quận 3 out of the deterministic split, so Python decides.
+   "Số 5, P. Võ Thị Sáu (Quận 3), TP.HCM"])
 
 (defn- permutations [xs]
   (if (empty? xs)
