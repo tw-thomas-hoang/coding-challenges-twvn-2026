@@ -10,12 +10,16 @@
             [malli.core :as m]
             [malli.error :as me])
   (:import [java.io File]
+           [java.math BigDecimal]
            [java.time LocalDate]))
 
 (set! *warn-on-reflection* true)
 
 (def ^:private read-mapper
   (jsonista/object-mapper {:decode-key-fn true}))
+
+(def ^:private capacity-mapper
+  (jsonista/object-mapper {:decode-key-fn false :bigdecimals true}))
 
 (def ^:private iso-date-schema
   [:and :string [:fn {:error/message "expected YYYY-MM-DD date"}
@@ -64,11 +68,28 @@
 (def ^:private fuel-prices-schema
   [:vector {:min 1} fuel-board-schema])
 
+(def ^:private ^BigDecimal max-capacity-kg (BigDecimal/valueOf Long/MAX_VALUE 3))
+
+(defn- capacity-grams
+  "Returns signed-long grams for exact non-negative kilograms, or nil outside that domain."
+  [kg]
+  (when (or (integer? kg) (instance? BigDecimal kg))
+    (let [^BigDecimal amount (bigdec kg)]
+      (when (and (not (neg? (.signum amount))) (not (pos? (.compareTo amount max-capacity-kg))))
+        (let [^BigDecimal exact (.stripTrailingZeros amount)]
+          ;; Check precision before shifting so even tiny exponents cannot expand into a large integer.
+          (when (<= (.scale exact) 3)
+            (.longValueExact (.scaleByPowerOfTen exact 3))))))))
+
+(def ^:private capacity-kg-schema
+  [:fn {:error/message "expected non-negative kg exactly representable in signed 64-bit whole grams"}
+   (comp some? capacity-grams)])
+
 (def ^:private capacity-board-schema
   [:map
    ["effective_from" iso-date-schema]
-   ["motorbike_kg_per_day" [:map-of :string pos-int-schema]]
-   ["truck_kg_per_day" [:map-of :string pos-int-schema]]])
+   ["motorbike_kg_per_day" [:map-of :string capacity-kg-schema]]
+   ["truck_kg_per_day" [:map-of :string capacity-kg-schema]]])
 
 (def ^:private capacity-schema
   [:vector {:min 1} capacity-board-schema])
@@ -152,6 +173,9 @@
    {}
    roads))
 
+(defn- hub-capacities-in-grams [kg-by-hub]
+  (into {} (map (fn [[hub kg]] [(norm/normalize-name hub) (capacity-grams kg)])) kg-by-hub))
+
 (defn load-rules
   "Returns normalized rules loaded from the seven files in `data-dir`.
   Normalizes administrative names, converts capacity kg to grams, and indexes effective-date
@@ -165,7 +189,7 @@
           raw-provs (validate! provinces-schema (read-json-file dir "provinces.json") "provinces.json")
           raw-regions (validate! regions-schema (jsonista/read-value (io/file dir "regions.json") (jsonista/object-mapper {:decode-key-fn false})) "regions.json")
           raw-fuel (validate! fuel-prices-schema (read-json-file dir "fuel-prices.json") "fuel-prices.json")
-          raw-cap (validate! capacity-schema (jsonista/read-value (io/file dir "capacity.json") (jsonista/object-mapper {:decode-key-fn false})) "capacity.json")
+          raw-cap (validate! capacity-schema (jsonista/read-value (io/file dir "capacity.json") capacity-mapper) "capacity.json")
           raw-roads (validate! roads-schema (read-json-file dir "roads.json") "roads.json")
           mapping (load-mapping dir)
 
@@ -190,10 +214,8 @@
                             raw-fuel)
           cap-boards (mapv (fn [b]
                              {:effective-from (temporal/parse-date (get b "effective_from"))
-                              :motorbike-g (into {} (map (fn [[k v]] [(norm/normalize-name k) (* 1000 (long v))])
-                                                         (get b "motorbike_kg_per_day")))
-                              :truck-g (into {} (map (fn [[k v]] [(norm/normalize-name k) (* 1000 (long v))])
-                                                     (get b "truck_kg_per_day")))})
+                              :motorbike-g (hub-capacities-in-grams (get b "motorbike_kg_per_day"))
+                              :truck-g (hub-capacities-in-grams (get b "truck_kg_per_day"))})
                            raw-cap)]
       {:fees {:first-block-g (long (:first_block_g raw-fees))
               :extra-block-g (long (:extra_block_g raw-fees))
