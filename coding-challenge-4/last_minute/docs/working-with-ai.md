@@ -86,28 +86,31 @@ Mistake 7, found in this work: **the coordinator's first routing brief was too w
 
 ## Grace's requirements and correctness review
 
-Grace gave Codex the official brief, the repository's agent instructions and scoped work packages. She reviewed the first regression proposal and approved widening the checked money record after the assistant reproduced a valid quote that exceeded signed 64-bit VND. Codex traced the requirements, built temporary datasets, wrote the regressions and ran the engine against the Python oracle. The local Git history preserves the separate failing test and implementation commits for measurements, money, dispatch and routing. It records results for those changes only.
+Grace gave Codex the official brief, the repository's agent instructions and scoped work packages. She reviewed the first regression proposal and approved widening the checked money record after the assistant reproduced a valid quote that exceeded signed 64-bit VND. Codex traced the requirements, built temporary datasets, wrote the regressions and ran the engine against the Python oracle. [ADR 0010](decisions/0010-exact-arithmetic-and-representation-bounds.md) records the representation decisions.
 
 One lesson was to distinguish an intermediate overflow from an output the current type cannot hold. A fuel surcharge can fit in a signed integer even when its numerator does not. A rounded total can exceed that limit even when its base fee fits. The tests check both cases and read back the exact integers the engine writes.
 
 The assistant initially named a test helper `quote`, which is a Clojure special form. The new test returned data without calling dispatch, and its pickup and fare assertions failed. The assistant renamed the helper, kept the expected results and reran the test. Both scenarios also passed through the CLI and matched the Python oracle.
 
-| Change | Failing test commit | Passing implementation commit |
-| --- | --- | --- |
-| Exact measurements and volume | `b54d016` | `9643a09` |
-| Exact monetary arithmetic | `7d4f2ac` | `6342ca4` |
-| Dispatch and route intermediate overflow | `dbfdfb2` | `5ae1f4c` |
+| Change and regression | Test-only RED | GREEN | What Codex observed |
+| --- | --- | --- | --- |
+| [Exact measurements and volume](../test/last_minute/coding_challenge_4/pricing_and_precedence_test.clj) | `b54d016` | `9643a09` | RED rejected valid oversized inputs too early or threw on volume. The GREEN full engine check passed 38 tests and 349 assertions. |
+| [Exact monetary arithmetic](../test/last_minute/coding_challenge_4/cli_and_flush_test.clj) | `7d4f2ac` | `6342ca4` | RED exposed arithmetic overflow and the money constructor bound. The GREEN full engine check passed 39 tests and 362 assertions. |
+| [Dispatch and route intermediate overflow](../test/last_minute/coding_challenge_4/routes_dispatch_and_compat_test.clj) | `dbfdfb2` | `5ae1f4c` | RED exposed three long-overflow errors. The GREEN focused suite passed 7 tests and 31 assertions. |
+| [Extreme numeric JSON tokens](../test/last_minute/coding_challenge_4/cli_and_flush_test.clj) | `584efb1` | `7c9441c` | RED stopped the stream. GREEN checked the following quotes and rejection precedence, duplicate replay and capacity in both trace modes. |
+| [District–ward conflict](../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) and [hybrid integration](../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj) | `25483f7` | `e20efe9` | RED auto-accepted Bến Nghé in District 7 in both modes. GREEN passed 3 tests and 24 assertions in the deterministic suite, and 3 tests and 18 assertions in the hybrid suite. |
 
-Each failing commit changes tests only. Each implementation is its direct child and keeps the tests unchanged. The temporal transition coverage in `5d094b2` passed against existing behaviour. Keep the test-first pairs in the submitted history so reviewers can inspect the evidence.
+Each failing commit changes tests only. Each implementation is its direct child and keeps the tests unchanged. The temporal transition coverage in `5d094b2` passed against existing behaviour. The [candidate verification](reproduce.md#candidate-verification) ties the full-engine run to the revision tested.
 
 ## Numeric JSON follow-up
 
 Grace directed the follow-up to use the public specification and independently derived cases. The earlier AI-assisted fix preserved integer arithmetic but tried to expand a short scientific-notation token into a huge integer. A read-only comparison of the two builds found the regression. In the newer build, the process exited before it could report the capacity rejection or read the next order.
 
-Test-only commit `584efb1` reproduced the parser failure. Its direct child `7c9441c` corrected numeric intake with the same assertions. The test derives expected lines from the public rules and checks both trace modes, rejection precedence, duplicate replay and the last available capacity. The follow-up verified the public examples and timed the supplied load. A separate check used exact rational arithmetic to evaluate input classes without calling the team's Python oracle.
+Codex checked additional input classes using exact rational arithmetic without calling the team’s Python oracle. For the address extension, Codex labelled a separate synthetic panel from the public mapping before comparing the two builds. Both checks used temporary harnesses. The linked regressions and the [published evaluation command](extensions/address-nlp.md) provide the repository evidence.
 
 ## Still to add
 
+- **Participant verification.** The four participant calculations for pricing, merger compatibility, rejection precedence and duplicate replay are pending presentation preparation.
 - **Human readability check.** Run the rule-representation blind-read check with a human reader to replace the self-judged model run in [rule-representation-comparison.md](experiments/rule-representation-comparison.md).
 - **Split-delivery decisions.** The split stays a flag in the demo (confirmed by Thomas on 2026-12-11). If the split is ever built, its trigger, the transfer buffer, and what happens when a destination hub is full are still open for the team (see [split linehaul and last mile](extensions/split-linehaul-last-mile.md)).
 - **Demo-day log.** Record how the team uses AI during the 10-minute live rule change at the presentation.

@@ -56,7 +56,16 @@ On the default `../load` fixture, `load_bench.clj` asserts SHA-256 `320e51cf5450
 
 For release verification, record the exact commit with `git rev-parse HEAD` in a clean checkout of the integrated branch. Run setup and the three baseline checks above, then run `mise exec -- bb check:docs` and `mise exec -- bb check:public-safe`. Supply the private denylist outside the repository. A generic-only scan covers paths and leaves the private patterns unchecked. Review Git author and committer metadata separately before making the fork public.
 
-The frozen contribution at `7b6fa3e` has 42 passing engine tests with 367 assertions, and all 19 worked-example blocks pass. The laptop run processed 1,000,000 orders in 10.75 seconds with byte-identical Python oracle output after setup. Record fresh results for the integrated commit and the machine used for the demo. See the [documented limits](../README.md#documented-contract-and-demo-limitations) before using replacement data.
+### Candidate verification
+
+These are observations from the commands above on specific revisions. See the [documented limits](../README.md#documented-contract-and-demo-limitations) before using replacement data.
+
+| Tested revision | Engine checks | Public worked examples | Million-order benchmark |
+| --- | --- | --- | --- |
+| `7b6fa3e` | 42 tests, 367 assertions passed | 19 blocks passed | 10.75 s after setup, matching Python oracle output |
+| `6046b07` | 44 tests, 377 assertions passed | 19 blocks, 22 orders passed | 10.87 s including decompression and excluding setup. Both implementations emitted 1,000,000 lines and matched the canonical SHA-256 above |
+
+The [README setup example](../README.md#run-the-submission) records a separate `2d2565f` observation using decompressed input. Record fresh results for the integrated commit and the machine used for the demo.
 
 ## Step 4: Verify each current extension
 
@@ -118,7 +127,7 @@ bash dev/spikes/address-cold-start/rerun.sh
 
 To create a persistent local venv at `.venv-address-nlp/` for interactive use instead of a temporary directory, run `mise exec -- bb ext:setup-address-nlp`, then `mise exec -- bb test:address` and `mise exec -- bb ext:address-eval`.
 
-Expect `Ran 2 tests containing 16 assertions. 0 failures, 0 errors.` and the hybrid evaluation summary on [data/ext/address-eval-set.json](../data/ext/address-eval-set.json): `full=39/42 (92.9%) | auto=34/42 (81.0%) prec=34/34 (100.0%)`. Compare those figures manually because `ext:address-eval` prints them without asserting. Java native-access warnings from `libpython-clj` are expected and do not affect results. Budget `10` to `30` seconds with cached wheels, or `1` to `2` minutes on cold wheel download.
+Expect `Ran 3 tests containing 18 assertions. 0 failures, 0 errors.` Compare the evaluation summary with the [42-case observations](extensions/address-nlp.md#evaluation-on-labelled-addresses). `ext:address-eval` prints the figures. Java native-access warnings from `libpython-clj` are expected. Budget `10` to `30` seconds with cached wheels, or `1` to `2` minutes on cold wheel download.
 
 ### Step 4d: Full five-act story demo
 
@@ -276,7 +285,7 @@ The [journal archive](../dev/journals/README.md) explains source provenance and 
 | [Routing research](ai-briefs/routing-deepening.md) | Not retained | [Geography](extensions/geography.md) and [vehicle fit](extensions/vehicle-fit.md) report seven prototype experiments | Original GraphHopper/Valhalla and tour scripts are not archived in an owned spike folder. The later in-process demo is not a replacement for the original comparison. |
 | [Routing build](ai-briefs/routing-extension-build.md) | [Routing journal slices 1 to 10](../dev/journals/cc4-routing-journal.md) | [City-slice experiment](experiments/osm-city-extraction.md), [its spike](../dev/spikes/osm-city-extraction/README.md), [in-process spike](../dev/spikes/routing-inprocess-and-cache/), and [geography measurements](extensions/geography.md) | Follow Step 4b above: two `MATCH` lines, then `bb test:routing` with `4` tests and `243` assertions, then the dual-city demo. The in-process cache spike still names the removed `data-ext/` directory. |
 | [Split-delivery analysis](ai-briefs/ba-split-delivery.md) | No execution journal retained | [Split-linehaul experiment](experiments/split-linehaul-last-mile.md), [spike with both original simulators](../dev/spikes/split-linehaul-last-mile/README.md), and [business analysis](extensions/split-linehaul-last-mile.md) | Run the 1,000-line command in the experiment. Expected `Unique valid: 992`, Rule A `634`, and zero slip everywhere. The `606878` full-load figure stays reported; no million-order rerun is supplied. |
-| [Extension data](ai-briefs/routing-ext-data.md) | [Routing journal slices 11 to 15](../dev/journals/cc4-routing-journal.md) | [Extension inputs](../data/ext/), [promise-tuning spike](../dev/spikes/routing-promise-joint-tuning/), [address cold start](../dev/spikes/address-cold-start/README.md), and [address evaluation](extensions/address-nlp.md) | `bash dev/spikes/address-cold-start/rerun.sh`; expected two tests, 16 assertions, and hybrid `full=39/42`, `auto=34/42`, `prec=34/34`. |
+| [Extension data](ai-briefs/routing-ext-data.md) | [Routing journal slices 11 to 15](../dev/journals/cc4-routing-journal.md) | [Extension inputs](../data/ext/), [promise-tuning spike](../dev/spikes/routing-promise-joint-tuning/), [address cold start](../dev/spikes/address-cold-start/README.md), and [address evaluation](extensions/address-nlp.md) | Follow [Step 4c](#step-4c-vietnamese-address-normalization-libpython-clj) for the current address test count and evaluation. |
 | [Cleanup and AI write-up](ai-briefs/cleanup-and-ai-writeup.md) | No separate execution journal retained | [Working with AI](working-with-ai.md) and [brief archive](ai-briefs/README.md) | `mise exec -- bb check:docs` and `mise exec -- bb check:public-safe-generic`; expected exit `0`, with the generic scan explicitly partial. |
 
 ### Additional HTTP evidence

@@ -6,8 +6,8 @@
 
 The Clojure gazetteer (`ext.address-nlp`) preserves `P.` and `Q.` to tell ward and district tokens apart. For old-format input, `mapping.csv` takes precedence over ward-only demo rows. `P. Bến Nghé, Q.1, TP.HCM` resolves, while the same ward in `Q.7` returns `:fallback` with reason `:district-ward-conflict`. The hybrid parser keeps that abstention. Other low-confidence inputs can use the optional local Python parser (`ext.address-nlp-python`).
 
-- **Run the hybrid demo:** `mise exec -- bb ext:setup-address-nlp` prepares the local venv. `mise exec -- bb ext:address-eval` runs the 42 labelled cases. `mise exec -- bb test:address` runs 3 integration tests with 18 assertions.
-- **Verify the deterministic parser:** `mise exec -- bb test:engine last-minute.coding-challenge-4.ext-address-nlp-test` runs 3 tests with 24 assertions and needs no Python venv.
+- `mise exec -- bb ext:setup-address-nlp` prepares the local venv. `mise exec -- bb ext:address-eval` runs the 42 labelled cases. `mise exec -- bb test:address` runs [3 hybrid integration tests with 18 assertions](../../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj).
+- `mise exec -- bb test:engine last-minute.coding-challenge-4.ext-address-nlp-test` runs [3 deterministic tests with 24 assertions](../../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) without the Python venv.
 - **Current limits:** Ward-only rows in `data/ext/wards.csv` extend the demo catalogue. Where the public mapping supplies no old district, the parser can still infer one from the input and the demo data. A final `:fallback` means the parser abstained. A hosted LLM and a human review queue remain proposals.
 
 ## Business requirement and metric to watch
@@ -87,7 +87,9 @@ The implemented extension follows `python-bridge-or-sidecar` using only free, lo
 
 The hybrid parser uses `underthesea 9.5.0` (`word_tokenize`) and `rapidfuzz 3.14.7` (`process.extractOne`) through `libpython-clj 2.026` when deterministic confidence falls below `0.85` and the deterministic parser has identified no district–ward conflict. The Python parser caps confidence at `0.75` when the input has an explicit district prefix (`Q.`, `Quận`) and the district remains unmatched.
 
-**Observed evaluation on 42 labelled cases** in `data/ext/address-eval-set.json`, rerun with `mise exec -- bb ext:address-eval` at threshold `0.85`. The set contains 28 baseline cases and 14 Hồ Chí Minh City alley and post-merger cases. These counts describe the labelled set.
+### Evaluation on labelled addresses
+
+`mise exec -- bb ext:address-eval` ran at threshold `0.85` on the 42 cases in `data/ext/address-eval-set.json`. The set contains 28 baseline cases and 14 Hồ Chí Minh City alley and post-merger cases.
 
 | Mode | Exact address matches | Correct auto-accepts | False auto-accepts | Abstentions |
 | --- | ---: | ---: | ---: | ---: |
