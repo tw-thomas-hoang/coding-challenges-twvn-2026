@@ -23,6 +23,64 @@
 (defn- extract-json-keys [^String json-line]
   (mapv second (re-seq #"\"([a-z_]+)\"\s*:" json-line)))
 
+(deftest legal-numeric-tokens-preserve-rejection-precedence-replay-and-stream-progress
+  (let [giant (str "1" (apply str (repeat 1000 "0")))
+        address "{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"}"
+        order (fn [id date weight dimensions]
+                (str "{\"order_id\":\"" id "\",\"created_at\":\"" date
+                     "\",\"from\":" address ",\"to\":" address
+                     ",\"weight_g\":" weight dimensions "}"))
+        day "2025-06-30"
+        orders [(order "book" day "15000" "")
+                (order "no-board" "2025-06-25" giant "")
+                (order "reject" day giant "")
+                (order "reject" day "1" ",\"length_cm\":1e2147483647")
+                (order "book" day "1e2147483647" "")
+                (order "compact" day "1e2147483647" "")
+                (order "fraction" day "1e-2147483648" "")
+                (order "fraction-tail" day (str giant ".01") "")
+                (order "array" day (str "[" giant "]") "")
+                (order "partial" day giant ",\"length_cm\":1e2147483647")
+                (order "volume" day "1" (str ",\"length_cm\":" giant ",\"width_cm\":1,\"height_cm\":1"))
+                (order "zero" day "0e2147483647" "")
+                (order "exact-fit" day "500000e-2" "")]
+        ;; A 15 kg booking leaves 5 kg. Rejections and replays leave the same room.
+        booked {:order_id "book" :status "quoted" :lane "LOCAL" :chargeable_g 15000
+                :base 99000 :surcharge 2970 :total 102000 :distance_km nil
+                :pickup_date day :promised_date day :duplicate false :reason nil}
+        rejected (fn [id reason]
+                   {:order_id id :status "rejected" :lane nil :chargeable_g nil :base nil
+                    :surcharge nil :total nil :distance_km nil :pickup_date nil
+                    :promised_date nil :duplicate false :reason reason})
+        too-heavy (rejected "reject" "TOO_HEAVY")
+        expected [booked
+                  (rejected "no-board" "NO_PRICE_BOARD")
+                  too-heavy
+                  (assoc too-heavy :duplicate true)
+                  (assoc booked :duplicate true)
+                  (rejected "compact" "TOO_HEAVY")
+                  (rejected "fraction" "BAD_WEIGHT")
+                  (rejected "fraction-tail" "BAD_WEIGHT")
+                  (rejected "array" "BAD_WEIGHT")
+                  (rejected "partial" "BAD_DIMENSIONS")
+                  (rejected "volume" "TOO_HEAVY")
+                  (rejected "zero" "BAD_WEIGHT")
+                  (assoc booked :order_id "exact-fit" :chargeable_g 5000
+                                :base 39000 :surcharge 1170 :total 40000)]
+        input (str/join "\n" orders)]
+    (doseq [traced? [false true]]
+      (testing (str "traced output = " traced?)
+        (let [rdr (BufferedReader. (StringReader. input))
+              quotes (StringWriter.)
+              wtr (BufferedWriter. quotes)
+              traces (StringWriter.)
+              count-out (if traced?
+                          (stream/process-stream-traced! sample-rules rdr wtr (BufferedWriter. traces))
+                          (stream/process-stream-fast! sample-rules rdr wtr))]
+          (is (= (count expected) count-out))
+          (is (= expected (mapv #(jsonista/read-value % read-mapper)
+                                (str/split-lines (str quotes))))))))))
+
 (deftest oversized-volume-rejects-without-stopping-the-stream-or-booking-capacity
   (let [base {:created_at "2025-06-30"
               :from {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
