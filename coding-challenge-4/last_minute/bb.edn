@@ -12,6 +12,9 @@
   check:heading-links {:doc "Run local Markdown target and heading-anchor checks in README.md, AGENTS.md, GLOSSARY.md, and docs/"
                        :requires ([last-minute.coding-challenge-4.checks.heading-links :as heading-links])
                        :task (heading-links/main *command-line-args*)}
+  check:index-counts {:doc "Reject fast-changing counts (decision ranges, heading anchors, test counts) in index docs"
+                      :requires ([last-minute.coding-challenge-4.checks.index-counts :as index-counts])
+                      :task (index-counts/main *command-line-args*)}
   check:public-safe {:doc "Run full publication-safety scan (requires external private denylist)"
                      :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
                      :task (cli/main (into ["--public-safe"] *command-line-args*))}
