@@ -3,7 +3,8 @@
   1. Core hold invariants (F1 clock rollback, F2 date aliasing, F5 id reuse, F6/Concurrency F3 release)
   2. All HTTP contract and adversarial cases (Inputs F1-F12, Lifecycle 1-9, Concurrency F1-F6)
   3. Concurrent HTTP test.check stateful property test proving zero over-allocation under parallel clients."
-  (:require [clojure.string :as str]
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
@@ -14,6 +15,8 @@
             [last-minute.coding-challenge-4.ext.http-ring :as http]
             [last-minute.coding-challenge-4.shell.data :as data])
   (:import [java.net URI URLEncoder]
+           [java.nio.file Files]
+           [java.nio.file.attribute FileAttribute]
            [java.net.http HttpClient HttpClient$Version HttpRequest HttpRequest$BodyPublishers
             HttpResponse HttpResponse$BodyHandlers]
            [java.time Duration]
@@ -523,3 +526,39 @@
         (is (= 201 (:status (post-json c (base-url srv) "/holds" (hold-body "ok-2" "Hồ Chí Minh" 1000)))))
         (finally
           (http/stop-server! srv))))))
+
+(defn- rules-with-truck-hub-kg
+  "Returns rules loaded from a temporary copy of `../data` whose truck hub `Nam` has
+  `kg` (JSON number text) on every capacity board."
+  [kg]
+  (let [dir (Files/createTempDirectory "cc4-hold-cap" (make-array FileAttribute 0))]
+    (doseq [^java.io.File f (.listFiles (io/file "../data"))]
+      (io/copy f (io/file (str dir) (.getName f))))
+    (spit (io/file (str dir) "capacity.json")
+          (str/replace (slurp "../data/capacity.json" :encoding "UTF-8") "\"Nam\": 100" (str "\"Nam\": " kg))
+          :encoding "UTF-8")
+    (data/load-rules (str dir))))
+
+(defn- truck-hub-state [rules]
+  (let [r ((http/make-handler rules {})
+           {:request-method :get :uri "/hub-state"
+            :query-string "vehicle=truck&hub=Nam&day=2025-06-30"
+            :headers {"accept" "application/json"}})
+        body (:body r)]
+    [(:status r) (json/read-value (if (string? body) body (slurp body)) mapper)]))
+
+(deftest hub-state-reports-declared-hubs-at-both-capacity-limits
+  (testing "a declared hub below one gram is known and has zero grams left"
+    (let [[status body] (truck-hub-state (rules-with-truck-hub-kg "0.0009"))]
+      (is (= 200 status))
+      (is (= [0 0] ((juxt :capacity_g :remaining_g) body)))))
+  (testing "a valid signed-long capacity does not overflow at 0% overbooking"
+    (let [[status body] (truck-hub-state (rules-with-truck-hub-kg "92233720368547.759"))]
+      (is (= 200 status))
+      (is (= 92233720368547759 (:remaining_g body)))))
+  (testing "a hub absent from the board stays unknown"
+    (let [r ((http/make-handler rules {})
+             {:request-method :get :uri "/hub-state"
+              :query-string "vehicle=truck&hub=Atlantis&day=2025-06-30"
+              :headers {"accept" "application/json"}})]
+      (is (= 400 (:status r))))))

@@ -109,3 +109,12 @@
             (and (:ok? r1) (= (:st r1) (:st r2)))))
         res (tc/quick-check 150 prop-check)]
     (is (:pass? res) (str "Property failed: " (pr-str res)))))
+
+(deftest effective-capacity-keeps-every-signed-long-capacity
+  ;; 92233720368547.759 kg is a valid board value; times 100 it exceeds Long/MAX_VALUE.
+  (let [cap-g 92233720368547759]
+    (is (= cap-g (hold/effective-cap-g {} cap-g)))
+    (is (= cap-g (hold/effective-cap-g {:overbook-percent 0} cap-g)))
+    (is (= Long/MAX_VALUE (hold/effective-cap-g {:overbook-percent 10} Long/MAX_VALUE))))
+  (is (= 1100 (hold/effective-cap-g {:overbook-percent 10} 1000)))
+  (is (= 1098 (hold/effective-cap-g {:overbook-percent 10} 999))))
