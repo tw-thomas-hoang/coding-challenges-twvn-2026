@@ -236,12 +236,18 @@
      :reason reason
      :redacted-preview redacted}))
 
+(defn- last-admin-match [parts hint exact ascii]
+  (some (fn [part]
+          (when (= hint (token-admin-hint part))
+            (match-token part exact ascii nil)))
+        (rseq parts)))
+
 (defn parse-deterministic
   "Parses Vietnamese address text `raw` against `gaz` (see `load-gazetteer`) with
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
-  2-level wards before pre-merger district matching. A district that conflicts with a
-  known old ward forces `:fallback` with reason `:district-ward-conflict` at any threshold.
+  2-level wards before pre-merger district matching. An explicitly tagged district and known old ward are
+  checked together regardless of position. A conflict forces `:fallback` with reason `:district-ward-conflict` at any threshold.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
   - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
@@ -257,13 +263,22 @@
    (let [parts (split-address-parts (str raw))]
      (if (empty? parts)
        (finish-result gaz raw {:province nil :district nil :ward nil} 0.0 :deterministic threshold :empty)
-       (let [tail-m (match-token (peek parts) (:prov-exact gaz) (:prov-ascii gaz) (:aliases gaz))
+       (let [province-match #(match-token % (:prov-exact gaz) (:prov-ascii gaz) (:aliases gaz))
+             tail-m (province-match (peek parts))
              head-m (when (and (nil? tail-m) (>= (count parts) 2))
-                      (match-token (first parts) (:prov-exact gaz) (:prov-ascii gaz) (:aliases gaz)))
+                      (province-match (first parts)))
+             middle (when-not (or tail-m head-m)
+                      (some (fn [i]
+                              (when-let [m (province-match (nth parts i))]
+                                [i m]))
+                            (range 1 (dec (count parts)))))
              [prov p-conf rest-parts]
              (cond
                tail-m [(:value tail-m) (:confidence tail-m) (pop parts)]
                head-m [(:value head-m) (* 0.95 (double (:confidence head-m))) (vec (reverse (subvec parts 1)))]
+               middle (let [[i m] middle]
+                        [(:value m) (* 0.95 (double (:confidence m)))
+                         (into (subvec parts 0 i) (subvec parts (inc i)))])
                :else [nil 0.0 parts])]
          (if (nil? prov)
            (finish-result gaz raw {:province nil :district nil :ward nil} 0.20 :deterministic threshold :unknown-province)
@@ -274,29 +289,38 @@
                  dist-ascii (into {} (map (fn [d] [(norm-ascii d) d])) dist-cands)
                  ward-cands-2l (get-in gaz [:wards-by-prov prov] #{})
                  w2-exact (into {} (map (fn [w] [w w])) ward-cands-2l)
-                 w2-ascii (into {} (map (fn [w] [(norm-ascii w) w])) ward-cands-2l)]
-             ;; Explicitly ward-prefixed last tokens resolve as 2-level post-merger wards before district matching.
-             (if-let [w2-explicit (when (and last-tok (= :ward last-hint))
+                 w2-ascii (into {} (map (fn [w] [(norm-ascii w) w])) ward-cands-2l)
+                 tagged-district (last-admin-match rest-parts :district dist-exact dist-ascii)
+                 tagged-ward (last-admin-match rest-parts :ward w2-exact w2-ascii)
+                 known-old-pair? (and tagged-district
+                                      (contains? (:mapped-old-wards gaz) [prov (:value tagged-ward)]))]
+             ;; A known old ward and district must agree before a ward-only match can win.
+             (if-let [w2-explicit (when (and (not known-old-pair?) last-tok (= :ward last-hint))
                                     (match-token last-tok w2-exact w2-ascii nil))]
                (finish-result gaz raw {:province prov :district nil :ward (:value w2-explicit)}
                               (min (double p-conf) (double (:confidence w2-explicit)))
                               :deterministic threshold :post-merger-2level)
-               (if-let [dist-m (when last-tok (match-token last-tok dist-exact dist-ascii nil))]
+               (if-let [dist-m (if known-old-pair?
+                                 tagged-district
+                                 (when last-tok (match-token last-tok dist-exact dist-ascii nil)))]
                  (let [dist (:value dist-m)
                        d-conf (double (:confidence dist-m))
                        w-cands (get-in gaz [:wards-by-prov-dist [prov dist]] #{})
                        w-exact (into {} (map (fn [w] [w w])) w-cands)
                        w-ascii (into {} (map (fn [w] [(norm-ascii w) w])) w-cands)
                        prev-tok (when (>= (count rest-parts) 2) (nth rest-parts (- (count rest-parts) 2)))
-                       w-m (when prev-tok (match-token prev-tok w-exact w-ascii nil))]
+                       w-m (if known-old-pair?
+                             (when (contains? w-cands (:value tagged-ward)) tagged-ward)
+                             (when prev-tok (match-token prev-tok w-exact w-ascii nil)))]
                    (cond
                      w-m
                      (finish-result gaz raw {:province prov :district dist :ward (:value w-m)}
                                     (min (double p-conf) d-conf (double (:confidence w-m)))
                                     :deterministic threshold :pre-merger-3level)
 
-                     (contains? (:mapped-old-wards gaz)
-                                [prov (:value (match-token prev-tok w2-exact w2-ascii nil))])
+                     (or known-old-pair?
+                         (contains? (:mapped-old-wards gaz)
+                                    [prov (:value (match-token prev-tok w2-exact w2-ascii nil))]))
                      (assoc (finish-result gaz raw {:province prov :district dist :ward nil}
                                           0.0 :deterministic threshold :district-ward-conflict)
                             :route :fallback)
