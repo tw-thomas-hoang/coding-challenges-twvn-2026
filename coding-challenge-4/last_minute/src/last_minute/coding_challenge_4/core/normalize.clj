@@ -12,7 +12,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:private ^Pattern multi-space-re #"\s+")
+(def ^:private ^Pattern name-spaces-re #"[\p{javaWhitespace}\p{Zs}]+")
 
 ;; Longest prefixes first so "thành phố" / "thị trấn" / "thị xã" match before abbreviations.
 ;; A prefix counts only when followed by a dot, a space, or both.
@@ -61,9 +61,16 @@
            (positive-integer? (:width-cm v))
            (positive-integer? (:height-cm v)))))
 
+(defn blank-name?
+  "Returns true for an absent or empty name, or one containing only name separators.
+  Accepts the same whitespace as `normalize-name` and checks it before prefix removal."
+  [^String s]
+  (or (nil? s) (.isEmpty s) (.matches (.matcher name-spaces-re s))))
+
 (defn normalize-name
   "Normalizes an administrative name in the brief's four steps:
-  Unicode NFC, trim and collapse spaces, lowercase, and strip at most one leading prefix.
+  Unicode NFC, trim and collapse Java whitespace and Unicode space separators,
+  lowercase, and strip at most one leading prefix.
 
   Hot path (2-6 calls per order across 1,000,000 orders): uses Normalizer/isNormalized to
   skip allocation on already-NFC input, Locale/ROOT for locale-independent lowercasing, and
@@ -74,7 +81,7 @@
     (let [nfc (if (Normalizer/isNormalized s Normalizer$Form/NFC)
                 s
                 (Normalizer/normalize s Normalizer$Form/NFC))
-          collapsed (-> nfc str/trim (str/replace multi-space-re " "))
+          collapsed (-> nfc (str/replace name-spaces-re " ") str/trim)
           lowered (.toLowerCase ^String collapsed Locale/ROOT)
           matcher (.matcher leading-prefix-re lowered)]
       (if (.find matcher)

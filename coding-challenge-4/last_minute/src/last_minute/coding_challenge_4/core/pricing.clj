@@ -1,8 +1,7 @@
 (ns last-minute.coding-challenge-4.core.pricing
   "Pure pricing pipeline, three independent roundings, merger-day address mapping,
   and brief-ordered input validation (AC-01 through AC-04, AC-06, AC-10)."
-  (:require [clojure.string :as str]
-            [last-minute.coding-challenge-4.core.domain :as domain]
+  (:require [last-minute.coding-challenge-4.core.domain :as domain]
             [last-minute.coding-challenge-4.core.normalize :as norm]
             [last-minute.coding-challenge-4.core.routes :as routes]
             [last-minute.coding-challenge-4.core.temporal :as temporal]
@@ -97,7 +96,7 @@
 (defn- resolve-post-merger-address [rules raw-addr]
   (let [norm-prov (norm/normalize-name (:province raw-addr))
         dist (:district raw-addr)
-        has-dist? (and (some? dist) (not (str/blank? dist)))
+        has-dist? (not (norm/blank-name? dist))
         norm-ward (norm/normalize-name (or (:ward raw-addr) ""))]
     (if has-dist?
       (let [norm-dist (norm/normalize-name dist)]
@@ -155,8 +154,8 @@
 
 (defn- stage-pre-merger-districts [{:keys [order post-merger?] :as ctx}]
   (if (and (not post-merger?)
-           (or (str/blank? (:district (:from order)))
-               (str/blank? (:district (:to order)))))
+           (or (norm/blank-name? (:district (:from order)))
+               (norm/blank-name? (:district (:to order)))))
     (reject order :reason/missing-district)
     ctx))
 
