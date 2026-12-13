@@ -3,6 +3,9 @@
   of all seven challenge data files (ADR 0004)."
   (:require [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
+            [jsonista.core :as jsonista]
+            [last-minute.coding-challenge-4.core.dispatch :as dispatch]
+            [last-minute.coding-challenge-4.core.normalize :as norm]
             [last-minute.coding-challenge-4.core.temporal :as temporal]
             [last-minute.coding-challenge-4.shell.data :as data])
   (:import [java.nio.file Files]
@@ -50,6 +53,48 @@
     (is (= 500 (:extra-day-km rules)))
     (is (some? (temporal/board-on-or-before (:fuel-index rules) (LocalDate/parse "2025-06-30"))))
     (is (some? (temporal/board-on-or-before (:capacity-index rules) (LocalDate/parse "2025-07-01"))))))
+
+(deftest capacity-boards-decode-exact-grams-and-preserve-order-day-eligibility
+  (let [tmp (copy-sample-data!)
+        capacity-file (io/file tmp "capacity.json")
+        boards (jsonista/read-value capacity-file)
+        load-capacity (fn [kg]
+                        (spit capacity-file
+                              (jsonista/write-value-as-string
+                               (assoc-in boards [0 "motorbike_kg_per_day" "Bình Dương"] kg))
+                              :encoding "UTF-8")
+                        (data/load-rules (.getAbsolutePath tmp)))
+        day (LocalDate/parse "2025-06-30")
+        addr {:province "Bình Dương" :district "Thủ Dầu Một" :ward "Phú Cường"}
+        order (fn [id weight]
+                (norm/parse-order {:order_id id :created_at "2025-06-30"
+                                   :from addr :to addr :weight_g weight}))]
+    (try
+      (testing "whole grams accept integer and exact decimal kilograms up to the signed-long bound"
+        (doseq [[kg grams] [[1 1000] [1.0M 1000] [1.5M 1500] [0 0] [0.0M 0]
+                            [1e-3M 1] [9223372036854775.807M Long/MAX_VALUE]]]
+          (is (= grams (get-in (temporal/board-on-or-before (:capacity-index (load-capacity kg)) day)
+                               [:motorbike-g "bình dương"])) (str kg " kg"))))
+      (testing "negative, subgram, string and overflowing capacities fail startup without rounding"
+        (doseq [kg [-1 0.0001M 1.0000000000000000001M 1e-1000000M
+                    "1.5" 9223372036854775.808M]]
+          (is (thrown-with-msg? clojure.lang.ExceptionInfo #"capacity.json" (load-capacity kg)))))
+      (testing "an exact fit, duplicate and slip use capacity in grams"
+        (let [booked (order "booked" 1500)
+              [first-quote replay slipped rejected]
+              (dispatch/quote-orders-pure (load-capacity 1.5M)
+                                          [booked (order "booked" 1)
+                                           (order "slip" 1) (order "heavy" 1501)])]
+          (is (= "2025-06-30" (:pickup_date first-quote)))
+          (is (= (assoc first-quote :duplicate true) replay))
+          (is (= "2025-07-01" (:pickup_date slipped)))
+          (is (= "TOO_HEAVY" (:reason rejected)))))
+      (testing "zero capacity rejects a positive order even when the merged hub has room the next day"
+        (let [[q] (dispatch/quote-orders-pure (load-capacity 0) [(order "zero" 1)])]
+          (is (= "TOO_HEAVY" (:reason q)))
+          (is (nil? (:pickup_date q)))))
+      (finally
+        (delete-tree! tmp)))))
 
 (deftest startup-loader-rejects-missing-or-malformed-data-files-loudly
   (testing "missing data folder throws ExceptionInfo"
