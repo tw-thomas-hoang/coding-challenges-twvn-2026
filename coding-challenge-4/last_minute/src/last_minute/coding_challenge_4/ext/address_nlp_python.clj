@@ -197,7 +197,7 @@
    (let [det (anlp/parse-deterministic gaz raw threshold)]
      (if (or (= :auto (:route det))
              (#{:district-ward-conflict :district-province-conflict :ambiguous-province
-                :ambiguous-ward :ambiguous-district} (:reason det)))
+                :ambiguous-ward :ambiguous-district :unknown-district} (:reason det)))
        det
        (let [fallback (parse-python-fallback gaz raw threshold)
              province (get-in det [:address :province])]

@@ -328,7 +328,8 @@
   2-level wards before pre-merger district matching. A known district and old ward are
   checked together in any order when tagged or unambiguous. Conflicting administrative
   tokens force `:fallback` at any threshold: two explicit wards, two explicit districts, an
-  explicit district of another province, a district that disagrees with its mapped ward,
+  explicit district of another province, an explicit district the mapping does not list
+  for the province, a district that disagrees with its mapped ward,
   or an unresolved province choice.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
@@ -395,13 +396,15 @@
                                           (map #(strip-diacritics (norm/normalize-name %)))
                                           district-tokens)
                  ;; Keep every tagged district until it agrees with the selected province.
-                 foreign-district? (some #(and (nil? (match-token % dist-exact dist-ascii nil))
-                                               (district-elsewhere? gaz prov %))
-                                         district-tokens)
+                 unknown-districts (filterv #(nil? (match-token % dist-exact dist-ascii nil))
+                                            district-tokens)
+                 foreign-district? (some #(district-elsewhere? gaz prov %) unknown-districts)
                  conflict (cond
                             (> (count explicit-wards) 1) :ambiguous-ward
                             (> (count explicit-districts) 1) :ambiguous-district
                             foreign-district? :district-province-conflict
+                            ;; The mapping lists few districts; an unlisted tagged one abstains.
+                            (seq unknown-districts) :unknown-district
                             (and (seq dual-districts) (nil? mapped-district)) :district-ward-conflict)]
              (if conflict
                (assoc (finish-result gaz raw {:province prov :district nil :ward nil}
