@@ -15,7 +15,8 @@
             [clojure.string :as str]
             [jsonista.core :as json]
             [last-minute.coding-challenge-4.ext.address-nlp :as anlp]
-            [libpython-clj2.python :as py]))
+            [libpython-clj2.python :as py])
+  (:import [java.text Normalizer Normalizer$Form]))
 
 (set! *warn-on-reflection* true)
 
@@ -27,7 +28,7 @@
   #"(?i)(?:giao\s+.*|gọi\s+trước.*|goi\s+truoc.*|gọi\s+0\d{8,10}.*|\+?84\d{9,10}|\b0\d{9,10}\b)")
 
 (def ^:private ward-prefix-re
-  #"(?i)^(?:phường|phuong|xã|xa|thị trấn|thi tran|p|x|tt)(?:\.\s*|\s+|(?=\d))")
+  #"(?iu)^(?:phường|phuong|xã|xa|thị trấn|thi tran|p|x|tt)(?:\.\s*|\s+|(?=\d))")
 
 (defn init-python!
   "Initializes `libpython-clj2` once against `CC4_PYTHON_EXE` (or
@@ -74,7 +75,7 @@
 (defn- candidate-chunks
   "Combines comma/dash segments with underthesea Vietnamese word-tokenized spans."
   [py-env ^String raw]
-  (let [cleaned (-> raw
+  (let [cleaned (-> (Normalizer/normalize raw Normalizer$Form/NFC)
                     (str/replace note-strip-re "")
                     (str/replace #"^[\s,;\-]+|[\s,;\-]+$" ""))
         comma-parts (->> (str/split cleaned #"\s*,\s*|\s+-\s+")
@@ -164,7 +165,8 @@
                       :district (when dist-m (:value dist-m))
                       :ward (when ward-m (:value ward-m))}
              explicit-district-missing? (and (nil? dist-m)
-                                             (boolean (re-find #"(?i)(?:\b(?:quận|quan|huyện|huyen|thị xã|thi xa|q|h|tx)(?:\.\s*|\s+|(?=\d)))" (str raw))))
+                                             (boolean (re-find #"(?iu)(?:\b(?:quận|quan|huyện|huyen|thị xã|thi xa|q|h|tx)(?:\.\s*|\s+|(?=\d)))"
+                                                               (Normalizer/normalize (str raw) Normalizer$Form/NFC))))
              raw-conf (cond
                         (and dist-m ward-m) (min (score->conf prov-m) (score->conf dist-m) (score->conf ward-m))
                         ward-m (min (score->conf prov-m) (score->conf ward-m))

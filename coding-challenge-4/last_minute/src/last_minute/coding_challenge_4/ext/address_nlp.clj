@@ -29,14 +29,15 @@
 (def ^:private prefix-ascii-re
   #"(?i)^(?:thanh pho|thi tran|thi xa|phuong|huyen|quan|tinh|tp|tx|tt|xa|q|h|p|x)(?:\.\s*|\s+|(?=\d))")
 
+;; Role patterns run on NFC text; `u` folds Vietnamese capitals such as `Ư` and `Ậ`.
 (def ^:private ward-prefix-re
-  #"(?i)^(?:phường|phuong|xã|xa|thị trấn|thi tran|p|x|tt)(?:\.\s*|\s+|(?=\d))")
+  #"(?iu)^(?:phường|phuong|xã|xa|thị trấn|thi tran|p|x|tt)(?:\.\s*|\s+|(?=\d))")
 
 (def ^:private district-prefix-re
-  #"(?i)^(?:quận|quan|huyện|huyen|thị xã|thi xa|q|h|tx)(?:\.\s*|\s+|(?=\d))")
+  #"(?iu)^(?:quận|quan|huyện|huyen|thị xã|thi xa|q|h|tx)(?:\.\s*|\s+|(?=\d))")
 
 (def ^:private province-prefix-re
-  #"(?i)^(?:tỉnh|tinh|thành phố|thanh pho|tp)(?:\s*\.\s*|\s+)")
+  #"(?iu)^(?:tỉnh|tinh|thành phố|thanh pho|tp)(?:\s*\.\s*|\s+)")
 
 (def ^:private alley-re
   #"(?i)(?:\bngõ\b|\bngo\b|\bngách\b|\bngach\b|\bhẻm\b|\bhem\b|\bkiệt\b|\bkiet\b|\bsẹc\b|\bsec\b|\b\d+/\d+)")
@@ -204,7 +205,7 @@
         :else nil))))
 
 (defn- split-address-parts [^String raw]
-  (let [cleaned (-> raw
+  (let [cleaned (-> (Normalizer/normalize raw Normalizer$Form/NFC)
                     (str/replace note-re "")
                     (str/replace #"^[\s,;\-]+|[\s,;\-]+$" ""))
         parts (->> (str/split cleaned #"\s*,\s*|\s+-\s+")
@@ -213,7 +214,7 @@
                    vec)]
     (if (= 1 (count parts))
       (let [s (str/replace (first parts)
-                           #"(?i)\s+(?=(?:P\.?|Phường|Phuong|Q\.?|Quận|Quan|H\.?|Huyện|Huyen|TP\.?|Tỉnh|Tinh|HCM)\b)"
+                           #"(?iu)\s+(?=(?:P\.?|Phường|Phuong|Q\.?|Quận|Quan|H\.?|Huyện|Huyen|TP\.?|Tỉnh|Tinh|HCM)\b)"
                            ", ")]
         (->> (str/split s #",") (map str/trim) (remove str/blank?) vec))
       parts)))
