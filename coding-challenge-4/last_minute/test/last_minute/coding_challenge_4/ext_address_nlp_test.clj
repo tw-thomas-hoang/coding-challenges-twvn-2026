@@ -7,6 +7,29 @@
 
 (def ^:private gaz (anlp/load-gazetteer "../data" "data/ext"))
 
+(def ^:private abstaining-addresses
+  "Addresses that must abstain as written. A rewrite that keeps the same administrative
+  tokens must never turn one of them into `:auto`."
+  ["P. Bến Nghé, Q.7, TP.HCM"
+   "7, Bến Nghé, HCM"
+   "P. Hàng Đào, Hà Nội, Q.7"
+   "TP.HCM, Q.1, Q.7, P. Tân Quy"
+   "P. Tân Phú, Tỉnh Đồng Nai, Phường Bình Phước"
+   "Hẻm 8, P. Bình Phước, P. Tân Phú"
+   "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú"])
+
+(defn- permutations [xs]
+  (if (empty? xs)
+    [[]]
+    (for [i (range (count xs))
+          more (permutations (into (subvec xs 0 i) (subvec xs (inc i))))]
+      (into [(nth xs i)] more))))
+
+(defn- reorderings
+  "Returns every order of the comma-separated parts of `raw`, joined with `\", \"`."
+  [raw]
+  (map #(str/join ", " %) (permutations (str/split raw #", "))))
+
 (deftest mapped-old-ward-retains-its-district
   ;; The public mapping places Bến Nghé in District 1 and maps it to Sài Gòn.
   (doseq [[raw expected]
@@ -109,6 +132,27 @@
       (let [result (anlp/parse-deterministic gaz raw)]
         (is (= :auto (:route result)))
         (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
+
+(deftest explicit-districts-must-agree-with-the-province-and-each-other
+  ;; The public mapping puts Hàng Đào in Hoàn Kiếm and Tân Quy in District 7.
+  (doseq [[raw reason] [["Q.7, Hà Nội, P. Hàng Đào" :district-province-conflict]
+                        ["P. Hàng Đào, Hà Nội, Q.7" :district-province-conflict]
+                        ["TP.HCM, Q.7, Q.1, P. Tân Quy" :ambiguous-district]
+                        ["TP.HCM, Q.1, Q.7, P. Tân Quy" :ambiguous-district]]]
+    (testing raw
+      (let [result (anlp/parse-deterministic gaz raw)]
+        (is (= [:fallback reason] ((juxt :route :reason) result)))
+        (is (nil? (get-in result [:address :ward]))))))
+  (doseq [raw ["TP.HCM, Q.7, P. Tân Quy" "P. Tân Quy, Q.7, TP.HCM"]]
+    (testing raw
+      (is (= [:auto {:province "hồ chí minh" :district "7" :ward "tân quy"}]
+             ((juxt :route :address) (anlp/parse-deterministic gaz raw)))))))
+
+(deftest reordering-parts-never-turns-an-abstention-into-auto
+  (doseq [seed abstaining-addresses
+          raw (reorderings seed)]
+    (testing (str seed " reordered as " raw)
+      (is (= :fallback (:route (anlp/parse-deterministic gaz raw)))))))
 
 (deftest exact-administrative-conflicts-use-mapping-or-abstain
   (let [result (anlp/parse-deterministic gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]

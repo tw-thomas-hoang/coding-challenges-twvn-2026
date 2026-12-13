@@ -14,6 +14,29 @@
 
 (use-fixtures :once with-python)
 
+(def ^:private abstaining-addresses
+  "Addresses that must abstain as written. A rewrite that keeps the same administrative
+  tokens must never let the hybrid parser return `:auto`."
+  ["P. Bến Nghé, Q.7, TP.HCM"
+   "7, Bến Nghé, HCM"
+   "P. Hàng Đào, Hà Nội, Q.7"
+   "TP.HCM, Q.1, Q.7, P. Tân Quy"
+   "P. Tân Phú, Tỉnh Đồng Nai, Phường Bình Phước"
+   "Hẻm 8, P. Bình Phước, P. Tân Phú"
+   "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú"])
+
+(defn- permutations [xs]
+  (if (empty? xs)
+    [[]]
+    (for [i (range (count xs))
+          more (permutations (into (subvec xs 0 i) (subvec xs (inc i))))]
+      (into [(nth xs i)] more))))
+
+(defn- reorderings
+  "Returns every order of the comma-separated parts of `raw`, joined with `\", \"`."
+  [raw]
+  (map #(str/join ", " %) (permutations (str/split raw #", "))))
+
 (deftest hybrid-preserves-district-ward-conflict-as-an-abstention
   (let [result (py-anlp/parse-hybrid gaz "P. Ben Nghe, Q.7, TP.HCM")]
     (is (= :fallback (:route result)))
@@ -82,6 +105,22 @@
       (let [result (py-anlp/parse-hybrid gaz raw)]
         (is (= :auto (:route result)))
         (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
+
+(deftest hybrid-abstains-on-competing-or-foreign-explicit-districts
+  (doseq [raw ["Q.7, Hà Nội, P. Hàng Đào"
+               "P. Hàng Đào, Hà Nội, Q.7"
+               "TP.HCM, Q.7, Q.1, P. Tân Quy"
+               "TP.HCM, Q.1, Q.7, P. Tân Quy"]]
+    (testing raw
+      (let [result (py-anlp/parse-hybrid gaz raw)]
+        (is (= [:deterministic :fallback] ((juxt :method :route) result)))
+        (is (nil? (get-in result [:address :ward])))))))
+
+(deftest hybrid-reordering-never-turns-an-abstention-into-auto
+  (doseq [seed abstaining-addresses
+          raw (reorderings seed)]
+    (testing (str seed " reordered as " raw)
+      (is (= :fallback (:route (py-anlp/parse-hybrid gaz raw)))))))
 
 (deftest hybrid-preserves-exact-administrative-conflict-decisions
   (let [result (py-anlp/parse-hybrid gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]
