@@ -1,6 +1,6 @@
 {:paths ["scripts"]
  :tasks
- {check {:doc "Run local checks (default: --docs; flags: --docs, --public-safe, --public-safe-generic, --all, --help)"
+ {check {:doc "Run local checks (default: --docs; flags: --docs, --public-safe, --all, --help)"
          :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
          :task (cli/main *command-line-args*)}
   check:docs {:doc "Run doc-link/structure and heading-anchor checks"
@@ -15,13 +15,10 @@
   check:index-counts {:doc "Reject fast-changing counts (decision ranges, heading anchors, test counts) in index docs"
                       :requires ([last-minute.coding-challenge-4.checks.index-counts :as index-counts])
                       :task (index-counts/main *command-line-args*)}
-  check:public-safe {:doc "Run full publication-safety scan (requires external private denylist)"
+  check:public-safe {:doc "Run the publication scan for local-path prefixes"
                      :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
                      :task (cli/main (into ["--public-safe"] *command-line-args*))}
-  check:public-safe-generic {:doc "Run generic-only publication scan (partial; skips private denylist)"
-                             :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
-                             :task (cli/main ["--public-safe-generic"])}
-  check:all {:doc "Run docs checks and full publication-safety scan (fails if denylist is missing)"
+  check:all {:doc "Run docs checks and the publication scan"
              :requires ([last-minute.coding-challenge-4.checks.cli :as cli])
              :task (cli/main ["--all"])}
   test:checks {:doc "Run seeded fixture and mode tests in $TMPDIR"
