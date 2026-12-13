@@ -104,7 +104,7 @@ Each failing commit changes tests only. Each implementation is its direct child 
 
 Grace directed the follow-up to use the public specification and independently derived cases. The earlier AI-assisted fix preserved integer arithmetic but tried to expand a short scientific-notation token into a huge integer. A read-only comparison of the two builds found the regression. In the newer build, the process exited before it could report the capacity rejection or read the next order.
 
-The assistant reproduced the parser failure in a failing stream test before changing the order reader. The test derives expected lines from the public rules and checks both trace modes, rejection precedence, duplicate replay and the last available capacity. The follow-up verified the public examples and timed the supplied load. A separate check used exact rational arithmetic to evaluate input classes without calling the team's Python oracle.
+Test-only commit `584efb1` reproduced the parser failure. Its direct child `7c9441c` corrected numeric intake with the same assertions. The test derives expected lines from the public rules and checks both trace modes, rejection precedence, duplicate replay and the last available capacity. The follow-up verified the public examples and timed the supplied load. A separate check used exact rational arithmetic to evaluate input classes without calling the team's Python oracle.
 
 ## Still to add
 

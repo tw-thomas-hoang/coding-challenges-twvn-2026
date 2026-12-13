@@ -1,25 +1,44 @@
 # `last_minute`: coding challenge 4
 
-The `last_minute/` directory holds the Clojure implementation of the coding challenge 4 quote engine (`last-minute.coding-challenge-4`) alongside isolated post-baseline extension demonstrations, architecture decision records (ADRs), experiment records, runnable spikes, and Babashka checks.
+`last_minute` is a Clojure quote engine for Coding Challenge #4. The repository also holds architecture decision records (ADRs), experiment records and isolated extension demos.
 
 Thomas led the Clojure rebuild. Grace led the requirements audit and follow-up correctness work.
 
 The engine clears all 19 worked-example blocks (22 orders) and meets the 60-second budget for 1,000,000 orders on OpenJDK 25.0.2. The load check compares the quote stream with the independent Python oracle and checks that both produce the same SHA-256 (`320e51cf545064a5dffeca3ee675c464a0993f5bda454452ba33aecde0d613a4`).
 
-## Run the judged engine
+## Run the submission
 
-With `mise` installed, run one-time setup first from `coding-challenges-twvn-2026/coding-challenge-4/last_minute/` so toolchain downloads and uberjar compilation stay outside the 60-second quoting timer ([ADR 0001](docs/decisions/0001-language-runtime-and-delivery.md)):
+Start in `coding-challenge-4/last_minute/` with Bash and [mise](https://mise.jdx.dev/getting-started.html) available. First-time setup needs network access for the pinned tools and Maven dependencies.
 
-```bash
+```sh
 ./run.sh --setup-only
-./run.sh ../data < orders.jsonl
+mise exec -- bb test:worked-examples
 ```
 
-If you omit the data-folder argument, the launcher reads `./data` relative to your current working directory. Pass `--trace stderr` or `--trace <path>` for explain-a-quote JSON Lines (JSONL) output while keeping stdout byte-identical. For a step-by-step cold-clone walkthrough (including map slices, Python setup, and current extension verification), follow [docs/reproduce.md](docs/reproduce.md).
+The worked-example command should report **19/19 blocks passed (22 orders)**. To run one order through the same launcher:
+
+```sh
+printf '%s\n' '{"order_id":"quick-check","created_at":"2025-06-30","weight_g":1500,"from":{"province":"Bình Dương","district":"Thủ Dầu Một","ward":"Phú Cường"},"to":{"province":"Hồ Chí Minh","district":"Quận 1","ward":"Bến Nghé"}}' | ./run.sh ../data
+```
+
+Expect one JSON line on stdout for `quick-check`. The lane is `SAME_REGION`, the total is 36,000 Vietnamese dong (VND), pickup is `2025-06-30`, and the promised date is `2025-07-02`. The explicit `../data` selects the public files from the team directory. With the argument omitted, the launcher uses `./data` relative to the caller.
+
+For the public load, return to `coding-challenge-4/` after setup. Decompress before timing so the elapsed time measures the launcher and quoting workload. The brief leaves setup timing unspecified.
+
+```sh
+cd ..
+load_run=$(mktemp -d)
+gzip -dc load/orders-1m.jsonl.gz > "$load_run/orders.jsonl"
+time ./last_minute/run.sh load/data < "$load_run/orders.jsonl" > "$load_run/quotes.jsonl"
+wc -l < "$load_run/quotes.jsonl"
+shasum -a 256 "$load_run/quotes.jsonl"
+```
+
+Expect `1000000` output lines and the SHA-256 shown above. In a clean checkout of `2d2565f` with the pinned tools and dependencies cached, setup built a fresh JAR in 5.97 seconds. The separate workload run took 10.90 seconds after setup. The [baseline reproduction guide](docs/reproduce.md) also describes the engine test and oracle commands.
 
 ## System architecture: one repository, two kinds of entry point
 
-The repository contains two kinds of executable entry point: the judged `./run.sh` streaming pipeline and four separate `bb ext:*` demonstration entry points. The judged pipeline never imports or calls any `ext.*` namespace. Still, the extensions reuse shared read-only data (`../data`, `data/ext/`) and selected pure helpers (`core.normalize`, `core.temporal`, `shell.data`), while staying outside `./run.sh` so no single parcel flows from free-text address intake through baseline booking.
+The repository contains two kinds of executable entry point: the judged JSON Lines (JSONL) pipeline in `./run.sh` and four separate `bb ext:*` demonstration entry points. The judged pipeline never imports or calls any `ext.*` namespace. Still, the extensions reuse shared read-only data (`../data`, `data/ext/`) and selected pure helpers (`core.normalize`, `core.temporal`, `shell.data`), while staying outside `./run.sh` so no single parcel flows from free-text address intake through baseline booking.
 
 **System entry points, data boundaries, and state ownership (`last_minute/`, container/component level):**
 
@@ -137,6 +156,8 @@ The order reader classifies JSON measurement tokens from their digits and decima
 Pricing can produce a base fee, surcharge or total above `Long/MAX_VALUE`. The engine writes each as an exact JSON integer. Readers must use an exact integer parser to preserve large amounts. Pricing configuration inputs and capacity-board grams still use signed 64-bit integers.
 
 Three numeric limits remain for custom data. A capacity board whose kilograms overflow signed 64-bit grams fails at startup. A shortest route longer than signed 64-bit kilometres fails at quote time, even though the search can compare larger detours. Transit settings that overflow the day count or the Java calendar also fail at quote time. The brief supplies no numeric ceiling or rejection reason for these cases. The official examples and load data stay within the supported ranges.
+
+The JSON reader also has a string-length limit. A public-spec probe using a 21-million-character order ID stopped the process before any quote was emitted, including the quote for the next order. Replacement capacity values currently require positive integer kg, and the shared name normalizer treats a non-breaking space differently from an ordinary space. The brief leaves the intended ID and configuration bounds, fractional and zero capacity, Unicode space classes, and conflicts between fee-file vehicle or fuel assignments and the written rules open.
 
 In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). Similarly, `ext.address-nlp/load-gazetteer` seeds ward-only rows from `data/ext/wards.csv` across known districts of the same city, so conflicting `(district, ward)` combinations whose ward appears in `wards.csv` can match deterministically (inferred from source).
 
