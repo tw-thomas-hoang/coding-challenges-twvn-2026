@@ -23,7 +23,8 @@
    "Hẻm 4 TX. Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 Thị xã Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 P2, P4, TP.HCM"
-   "Hẻm 4 Xã Bình Phước, P. Tân Phú"])
+   "Hẻm 4 Xã Bình Phước, P. Tân Phú"
+   "Q. Ba Đình, Hà Nội, P. Hàng Đào"])
 
 (defn- permutations [xs]
   (if (empty? xs)
@@ -162,7 +163,10 @@
   (doseq [[raw reason] [["Q.7, Hà Nội, P. Hàng Đào" :district-province-conflict]
                         ["P. Hàng Đào, Hà Nội, Q.7" :district-province-conflict]
                         ["TP.HCM, Q.7, Q.1, P. Tân Quy" :ambiguous-district]
-                        ["TP.HCM, Q.1, Q.7, P. Tân Quy" :ambiguous-district]]]
+                        ["TP.HCM, Q.1, Q.7, P. Tân Quy" :ambiguous-district]
+                        ;; Ba Đình is a real district the public mapping does not list.
+                        ["Q. Ba Đình, Hà Nội, P. Hàng Đào" :unknown-district]
+                        ["P. Hàng Đào, Hà Nội, Q. Ba Đình" :unknown-district]]]
     (testing raw
       (let [result (anlp/parse-deterministic gaz raw)]
         (is (= [:fallback reason] ((juxt :route :reason) result)))

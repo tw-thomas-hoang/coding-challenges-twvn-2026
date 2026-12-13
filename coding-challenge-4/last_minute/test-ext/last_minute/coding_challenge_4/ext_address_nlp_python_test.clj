@@ -30,7 +30,8 @@
    "Hẻm 4 TX. Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 Thị xã Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 P2, P4, TP.HCM"
-   "Hẻm 4 Xã Bình Phước, P. Tân Phú"])
+   "Hẻm 4 Xã Bình Phước, P. Tân Phú"
+   "Q. Ba Đình, Hà Nội, P. Hàng Đào"])
 
 (defn- permutations [xs]
   (if (empty? xs)
@@ -134,7 +135,9 @@
   (doseq [raw ["Q.7, Hà Nội, P. Hàng Đào"
                "P. Hàng Đào, Hà Nội, Q.7"
                "TP.HCM, Q.7, Q.1, P. Tân Quy"
-               "TP.HCM, Q.1, Q.7, P. Tân Quy"]]
+               "TP.HCM, Q.1, Q.7, P. Tân Quy"
+               "Q. Ba Đình, Hà Nội, P. Hàng Đào"
+               "P. Hàng Đào, Hà Nội, Q. Ba Đình"]]
     (testing raw
       (let [result (py-anlp/parse-hybrid gaz raw)]
         (is (= [:deterministic :fallback] ((juxt :method :route) result)))
