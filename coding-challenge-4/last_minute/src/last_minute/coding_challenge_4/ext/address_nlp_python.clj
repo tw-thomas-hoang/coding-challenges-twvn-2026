@@ -186,13 +186,13 @@
 
 (defn parse-hybrid
   "Runs `ext.address-nlp/parse-deterministic` on `gaz` and `raw` at `threshold` (default
-  `0.85`). Keeps automatic matches and terminal province or district–ward abstentions. Other
+  `0.85`). Keeps automatic matches and terminal administrative conflicts. Other
   low-confidence results can use Python without replacing a recognised province."
   ([gaz raw] (parse-hybrid gaz raw 0.85))
   ([gaz raw threshold]
    (let [det (anlp/parse-deterministic gaz raw threshold)]
      (if (or (= :auto (:route det))
-             (#{:district-ward-conflict :ambiguous-province} (:reason det)))
+             (#{:district-ward-conflict :ambiguous-province :ambiguous-ward} (:reason det)))
        det
        (let [fallback (parse-python-fallback gaz raw threshold)
              province (get-in det [:address :province])]

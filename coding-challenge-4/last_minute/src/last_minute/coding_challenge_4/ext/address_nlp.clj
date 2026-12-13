@@ -314,7 +314,7 @@
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
   2-level wards before pre-merger district matching. A known district and old ward are
-  checked together in any order when tagged or unambiguous. Conflicting pairs and
+  checked together in any order when tagged or unambiguous. Conflicting administrative tokens and
   unresolved province choices force `:fallback` at any threshold.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
@@ -353,50 +353,75 @@
                  w2-exact (into {} (map (fn [w] [w w])) ward-cands-2l)
                  w2-ascii (into {} (map (fn [w] [(norm-ascii w) w])) ward-cands-2l)
                  district-match (last-admin-match rest-parts :district
-                                                  [dist-exact dist-ascii] [w2-exact w2-ascii])
+                                                 [dist-exact dist-ascii] [w2-exact w2-ascii])
                  ward-match (last-admin-match rest-parts :ward
                                               [w2-exact w2-ascii] [dist-exact dist-ascii])
-                 known-old-pair? (and district-match
-                                      (contains? (:mapped-old-wards gaz) [prov (:value ward-match)]))]
-             ;; A known old ward and district must agree before a ward-only match can win.
-             (if-let [w2-explicit (when (and (not known-old-pair?) last-tok (= :ward last-hint))
-                                    (match-token last-tok w2-exact w2-ascii nil))]
-               (finish-result gaz raw {:province prov :district nil :ward (:value w2-explicit)}
-                              (min (double p-conf) (double (:confidence w2-explicit)))
-                              :deterministic threshold :post-merger-2level)
-               (if-let [dist-m (if known-old-pair?
-                                 district-match
-                                 (when last-tok (match-token last-tok dist-exact dist-ascii nil)))]
-                 (let [dist (:value dist-m)
-                       d-conf (double (:confidence dist-m))
-                       w-cands (get-in gaz [:wards-by-prov-dist [prov dist]] #{})
-                       w-exact (into {} (map (fn [w] [w w])) w-cands)
-                       w-ascii (into {} (map (fn [w] [(norm-ascii w) w])) w-cands)
-                       prev-tok (when (>= (count rest-parts) 2) (nth rest-parts (- (count rest-parts) 2)))
-                       w-m (if known-old-pair?
-                             (when (contains? w-cands (:value ward-match)) ward-match)
-                             (when prev-tok (match-token prev-tok w-exact w-ascii nil)))]
-                   (cond
-                     w-m
-                     (finish-result gaz raw {:province prov :district dist :ward (:value w-m)}
-                                    (min (double p-conf) d-conf (double (:confidence w-m)))
-                                    :deterministic threshold :pre-merger-3level)
+                 ward (:value ward-match)
+                 old-ward? (contains? (:mapped-old-wards gaz) [prov ward])
+                 ;; A name shared by a district and ward needs the mapped relationship.
+                 dual-districts (when (and old-ward? (nil? district-match))
+                                  (into {}
+                                        (keep (fn [part]
+                                                (when-not (token-admin-hint part)
+                                                  (when-let [m (match-token part dist-exact dist-ascii nil)]
+                                                    [(:value m) m]))))
+                                        rest-parts))
+                 mapped-district (when (= 1 (count dual-districts))
+                                   (let [[district m] (first dual-districts)]
+                                     (when (contains? (get-in gaz [:wards-by-prov-dist [prov district]]) ward)
+                                       m)))
+                 district-match (or district-match mapped-district)
+                 known-old-pair? (and old-ward? district-match)
+                 explicit-wards (into #{}
+                                      (comp (filter #(= :ward (token-admin-hint %)))
+                                            (map #(strip-diacritics (norm/normalize-name %))))
+                                      rest-parts)
+                 conflict (cond
+                            (> (count explicit-wards) 1) :ambiguous-ward
+                            (and (seq dual-districts) (nil? mapped-district)) :district-ward-conflict)]
+             (if conflict
+               (assoc (finish-result gaz raw {:province prov :district nil :ward nil}
+                                     0.0 :deterministic threshold conflict)
+                      :route :fallback)
+               ;; A known old ward and district must agree before a ward-only match can win.
+               (if-let [w2-explicit (when (and (not known-old-pair?) last-tok (= :ward last-hint))
+                                      (match-token last-tok w2-exact w2-ascii nil))]
+                 (finish-result gaz raw {:province prov :district nil :ward (:value w2-explicit)}
+                                (min (double p-conf) (double (:confidence w2-explicit)))
+                                :deterministic threshold :post-merger-2level)
+                 (if-let [dist-m (if known-old-pair?
+                                   district-match
+                                   (when last-tok (match-token last-tok dist-exact dist-ascii nil)))]
+                   (let [dist (:value dist-m)
+                         d-conf (double (:confidence dist-m))
+                         w-cands (get-in gaz [:wards-by-prov-dist [prov dist]] #{})
+                         w-exact (into {} (map (fn [w] [w w])) w-cands)
+                         w-ascii (into {} (map (fn [w] [(norm-ascii w) w])) w-cands)
+                         prev-tok (when (>= (count rest-parts) 2) (nth rest-parts (- (count rest-parts) 2)))
+                         w-m (if known-old-pair?
+                               (when (contains? w-cands (:value ward-match)) ward-match)
+                               (when prev-tok (match-token prev-tok w-exact w-ascii nil)))]
+                     (cond
+                       w-m
+                       (finish-result gaz raw {:province prov :district dist :ward (:value w-m)}
+                                      (min (double p-conf) d-conf (double (:confidence w-m)))
+                                      :deterministic threshold :pre-merger-3level)
 
-                     (or known-old-pair?
-                         (contains? (:mapped-old-wards gaz)
-                                    [prov (:value (match-token prev-tok w2-exact w2-ascii nil))]))
-                     (assoc (finish-result gaz raw {:province prov :district dist :ward nil}
-                                          0.0 :deterministic threshold :district-ward-conflict)
-                            :route :fallback)
+                       (or known-old-pair?
+                           (contains? (:mapped-old-wards gaz)
+                                      [prov (:value (match-token prev-tok w2-exact w2-ascii nil))]))
+                       (assoc (finish-result gaz raw {:province prov :district dist :ward nil}
+                                            0.0 :deterministic threshold :district-ward-conflict)
+                              :route :fallback)
 
-                     :else
-                     (finish-result gaz raw {:province prov :district dist :ward nil}
-                                    (* 0.55 (min (double p-conf) d-conf))
-                                    :deterministic threshold :old-ward-unmatched)))
-                 (if-let [w2-m (when last-tok (match-token last-tok w2-exact w2-ascii nil))]
-                   (finish-result gaz raw {:province prov :district nil :ward (:value w2-m)}
-                                  (min (double p-conf) (double (:confidence w2-m)))
-                                  :deterministic threshold :post-merger-2level)
-                   (finish-result gaz raw {:province prov :district nil :ward nil}
-                                  (* 0.40 (double p-conf))
-                                  :deterministic threshold :ward-and-district-unmatched)))))))))))
+                       :else
+                       (finish-result gaz raw {:province prov :district dist :ward nil}
+                                      (* 0.55 (min (double p-conf) d-conf))
+                                      :deterministic threshold :old-ward-unmatched)))
+                   (if-let [w2-m (when last-tok (match-token last-tok w2-exact w2-ascii nil))]
+                     (finish-result gaz raw {:province prov :district nil :ward (:value w2-m)}
+                                    (min (double p-conf) (double (:confidence w2-m)))
+                                    :deterministic threshold :post-merger-2level)
+                     (finish-result gaz raw {:province prov :district nil :ward nil}
+                                    (* 0.40 (double p-conf))
+                                    :deterministic threshold :ward-and-district-unmatched))))))))))))
