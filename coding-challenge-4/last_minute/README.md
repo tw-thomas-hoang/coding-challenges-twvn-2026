@@ -191,6 +191,6 @@ The team checked AI output with `clj-kondo` clock-purity lint, Malli-instrumente
 
 - [docs/reproduce.md](docs/reproduce.md): cold-clone reproduction guide for the baseline engine, current extensions, historical experiments, and agent provenance.
 - [docs/drivers.md](docs/drivers.md) and [GLOSSARY.md](GLOSSARY.md): challenge forces, priority rule, evidence labels, and domain terms (`shop`, `depot`, `hub`, `board`, `hub capacity book`, `seen orders`).
-- [docs/decisions/](docs/decisions/): ADRs `0001` through `0009` for runtime, value records, dated board lookup, contracts, libraries, single-writer output order, scaling, doc linking, and rule placement.
+- [docs/decisions/](docs/decisions/): architecture decision records for runtime, value records and [exact arithmetic](docs/decisions/0010-exact-arithmetic-and-representation-bounds.md), [capacity flooring](docs/decisions/0011-floor-capacity-at-the-booking-boundary.md), dated board lookup, contracts, libraries, single-writer output order, scaling, doc linking, and rule placement. [AGENTS.md](AGENTS.md#where-to-find-decisions-and-evidence) says which record governs which task.
 - [docs/experiments/](docs/experiments/) and [dev/spikes/](dev/spikes/): experiment records paired with their runnable spikes.
 - [docs/extensions/README.md](docs/extensions/README.md) and [the repository agent guide](AGENTS.md): built vs future extension boundaries and coding-agent guards.

@@ -64,7 +64,8 @@ Run all Babashka tasks from `coding-challenges-twvn-2026/coding-challenge-4/last
 | `mise exec -- bb test:worked-examples` | Check | All 19 blocks (22 orders) of `../examples/worked-examples.json` through `./run.sh` | Official worked cases only |
 | `mise exec -- bb bench:load --with-oracle` | Check (offline) | 1,000,000-order `./run.sh` budget (`< 60.0 s`) and independent Python oracle diff | Offline acceptance run; keep out of inner dev loop |
 | `mise exec -- bb ext:demo` | Demo / Check | Post-baseline `capacity-hold` HTTP server last-room race, `1:1`/`10:1`/`100:1` read/write ratios, and freshness | Extension layer only; never modifies `./run.sh` |
-| `mise exec -- bb check` (or `bb check:docs`) | Check | `check:doc-links` and `check:heading-links` | Does not verify numbers, evidence labels, or publication safety; `0` heading anchors exist in current docs |
+| `mise exec -- bb check` (or `bb check:docs`) | Check | `check:doc-links` and `check:heading-links` | Does not verify numbers, evidence labels, or publication safety |
+| `mise exec -- bb check:index-counts` | Check | Decision ranges, heading-anchor counts and test counts in `README.md`, `AGENTS.md`, `GLOSSARY.md` and `docs/extensions/README.md` | Pattern-based; a count phrased another way passes |
 | `mise exec -- bb check:public-safe` | Check | Generic local-path prefixes plus external private denylist (redacted to `file:line`) | Exits `2` if `$CC4_DENYLIST` or `$HOME/.config/cc4/denylist.txt` is missing |
 | `mise exec -- bb check:public-safe-generic` | Check (partial) | Generic local-path prefixes only | Skips the private denylist; never report as a full safety pass |
 | `mise exec -- bb test:checks` | Check | Seeded valid, broken, and secret-redaction fixtures in `$TMPDIR` | Tests script behaviour, not repo content |
