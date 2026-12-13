@@ -36,6 +36,16 @@ shasum -a 256 "$load_run/quotes.jsonl"
 
 Expect `1000000` output lines and the SHA-256 shown above. In a clean checkout of `2d2565f` with the pinned tools and dependencies cached, setup built a fresh JAR in 5.97 seconds. The separate run on decompressed input took 10.90 seconds. See [candidate verification](docs/reproduce.md#candidate-verification) for the later benchmark and its timing boundary.
 
+## Submission requirements and evidence
+
+| [Public requirement](../README.md#31-deliverables) | Where to verify |
+| --- | --- |
+| Launcher and worked examples (§§2.7 and 3.1) | [Launcher](run.sh), [public examples](../examples/worked-examples.json) and the command in [Run the submission](#run-the-submission). |
+| Backward compatibility, full hub, duplicate order and indirect route (§3.1) | [Dispatch and route tests](test/last_minute/coding_challenge_4/routes_dispatch_and_compat_test.clj) cover both backward compatibility rules, exact hub fill and slip, quoted and rejected replay, and the shorter indirect route. The [CLI suite](test/last_minute/coding_challenge_4/cli_and_flush_test.clj) also checks a replacement road threshold through the launcher. |
+| Diagram, merger and scale (§3.1) | [Architecture diagram](#system-architecture-one-repository-two-kinds-of-entry-point) and [merger and scale answer](#how-the-engine-handles-merger-dates-and-scale). |
+| AI use and checks (§§3.1–3.2) | [Agent instructions](AGENTS.md), [task briefs](docs/ai-briefs/README.md) and the [AI collaboration record](docs/working-with-ai.md#graces-requirements-and-correctness-review) with mistakes, verification and test-first commits. |
+| Million-order budget (§2.8) | [Benchmark commands and revision-specific results](docs/reproduce.md#candidate-verification) and [documented limits](#documented-contract-and-demo-limitations). |
+
 ## System architecture: one repository, two kinds of entry point
 
 The repository contains two kinds of executable entry point: the judged JSON Lines (JSONL) pipeline in `./run.sh` and four separate `bb ext:*` demonstration entry points. The judged pipeline never imports or calls any `ext.*` namespace. Still, the extensions reuse shared read-only data (`../data`, `data/ext/`) and selected pure helpers (`core.normalize`, `core.temporal`, `shell.data`), while staying outside `./run.sh` so no single parcel flows from free-text address intake through baseline booking.
