@@ -115,10 +115,15 @@
     (long (get-in swept [:active-by-day day] 0))))
 
 (defn effective-cap-g
-  "Returns `base-cap-g` (grams) adjusted by `(:overbook-percent policy 0)` via integer
-  quotient `(quot (* base-cap-g (+ 100 pct)) 100)`."
+  "Returns `base-cap-g` (grams) adjusted by `(:overbook-percent policy 0)` as the integer
+  quotient `(quot (* base-cap-g (+ 100 pct)) 100)`, computed without overflow. Returns
+  `base-cap-g` unchanged at 0%. Caps the result at `Long/MAX_VALUE`; every hold weight
+  is a signed long, so the cap changes no capacity comparison."
   ^long [policy ^long base-cap-g]
-  (quot (* base-cap-g (+ 100 (long (:overbook-percent policy 0)))) 100))
+  (let [pct (long (:overbook-percent policy 0))]
+    (if (zero? pct)
+      base-cap-g
+      (long (min Long/MAX_VALUE (quot (*' base-cap-g (+ 100 pct)) 100))))))
 
 (defn- valid-hold-id? [hold-id]
   (and (string? hold-id) (not (str/blank? hold-id))))

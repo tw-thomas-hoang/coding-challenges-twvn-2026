@@ -331,18 +331,23 @@
   {:status 400 :body {:error "invalid_vehicle" :expected ["motorbike" "truck"]}})
 
 (defn- with-hub
-  "Validates vehicle, canonical day, known hub/board capacity (> 0) and, when `owned` is
-  non-nil, ownership, then invokes `(f norm-hub cap-g hub-a counters)`. A hub outside
-  `owned` answers `421 hub_not_owned` before any state is read."
+  "Validates vehicle, canonical day, that the capacity board on or before `day` declares
+  the hub (a declared hub may have zero whole grams) and, when `owned` is non-nil,
+  ownership, then invokes `(f norm-hub cap-g hub-a counters)`. A hub outside `owned`
+  answers `421 hub_not_owned` before any state is read."
   [rules {:keys [atoms counters owned]} {:keys [vehicle hub day]} f]
   (if-let [v (get domain/wire->vehicle vehicle)]
     (if-not (hold/canonical-day? day)
       {:status 400 :body {:error "invalid_day" :day day}}
       (let [norm-hub (norm/normalize-name hub)
             k [v norm-hub]
-            cap-g (pricing/daily-capacity-g rules v norm-hub (temporal/parse-date day))]
+            date (temporal/parse-date day)
+            board (temporal/board-on-or-before (:capacity-index rules) date)
+            declared? (contains? (if (= v :vehicle/motorbike) (:motorbike-g board) (:truck-g board))
+                                 norm-hub)
+            cap-g (pricing/daily-capacity-g rules v norm-hub date)]
         (cond
-          (<= cap-g 0)
+          (not declared?)
           {:status 400 :body {:error "unknown_hub_or_board" :vehicle vehicle :hub norm-hub :day day}}
 
           (and owned (not (contains? owned k)))
