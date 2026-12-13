@@ -101,22 +101,21 @@
         (assert-exit "one-way ADR-experiment link fails with exit 1" 1
                      (run-bb nil "check:doc-links" "--root" (str bad-one-way)))
 
-        (assert-exit "check:public-safe fails loudly when denylist is missing" 2
-                     (run-bb {"CC4_DENYLIST" missing-denylist} "check:public-safe"))
+        (assert-exit "check:public-safe passes a clean tree with no denylist configured" 0
+                     (run-bb {"CC4_DENYLIST" missing-denylist} "check:public-safe" "--root" (str valid-dir)))
 
-        (assert-exit "check:all fails loudly when denylist is missing" 2
+        (assert-exit "check:all passes a clean tree with no denylist configured" 0
                      (run-bb {"CC4_DENYLIST" missing-denylist} "check" "--all" "--root" (str valid-dir)))
 
         (assert-exit "check rejects unknown flags with exit 2" 2
                      (run-bb nil "check" "--not-a-flag"))
 
         (let [secret-dir (fs/path work-dir "secret-hit")
-              denylist-file (fs/path work-dir "temp-denylist.txt")
-              sentinel "SENTINEL_SECRET_DO_NOT_PRINT_999"
+              ;; Built from parts so this file holds no literal local-path hit.
+              sentinel (str "/" "Users" "/" "sentinel-do-not-print-999/notes")
               _ (fs/create-dirs secret-dir)
               _ (spit (str (fs/path secret-dir "note.md")) (str "line 1\ncontains " sentinel " here\n"))
-              _ (spit (str denylist-file) (str sentinel "\n"))
-              res (run-bb {"CC4_DENYLIST" (str denylist-file)}
+              res (run-bb {"CC4_DENYLIST" missing-denylist}
                           "check:public-safe" "--root" (str secret-dir))
               combined (str (:out res) "\n" (:err res))
               redacted? (and (= 1 (:exit res))
