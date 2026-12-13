@@ -12,6 +12,31 @@ The Clojure gazetteer (`ext.address-nlp`) preserves `P.` and `Q.` to tell ward a
 - **Current limits:** Ward-only rows in `data/ext/wards.csv` extend the demo catalogue. Where the public mapping supplies no old district, the parser can still infer one from the input and the demo data. A final `:fallback` means the parser abstained. A hosted LLM and a human review queue remain proposals.
 - **Known limit, provincial cities:** `TP.` (thành phố, city) is read as a province tag. So a provincial city such as `TP. Thủ Dầu Một` or `TP. Biên Hòa` counts as a district only when the address also names its own province. With another province, as in `TP. Thủ Dầu Một, Hồ Chí Minh, P. Bến Nghé`, the city is an unmatched province candidate, and both modes return `:auto` for the ward. The hybrid parser already did so on the base branch. A fix needs a list of provincial cities, which the public mapping does not have.
 
+## Proposer and verifier
+
+The parsers above guess and decide in one step. As a result, each new punctuation form needed its own fix. The proposer and verifier split those two jobs. A proposer suggests a province, district and ward: the rules reader, the Python fallback, the hybrid reader, or a local model through ollama. Only the Clojure verifier (`ext.address-verify`) may answer `:sure`.
+
+The verifier reads a canonical token sequence: NFC, lower case, punctuation as separators, and `Q7` split into a tag and a number. It is sure only when all of these hold:
+
+- exactly one address of `mapping.csv` grounds its names in that sequence and explains every administrative mention;
+- no tag stands in front of an unknown name;
+- no landmark word appears;
+- the proposer listed that address.
+
+Separators, case, Unicode form and part order never reach the decision.
+
+- **Boundary:** a proposer receives a `ProposalRequest` (text with phone numbers removed, canonical text) and returns a `ProposalResponse`. Both are Malli schemas. If a response fails the schema, the verifier abstains. A proposer's score is reported but never decides.
+- **Rules as properties:** `mise exec -- bb test:engine last-minute.coding-challenge-4.ext-address-verify-test` runs test.check properties over addresses generated from the mapping. Every mapping address is sure in every clean rendering. A mention the address cannot explain is never sure. Rewrites never change the decision. Removing diacritics never promotes an address to sure. No proposer, including an adversarial one, makes the verifier sure of another address. A failing property prints its shrunk counterexample.
+- **Contract at the bridge:** `mise exec -- bb test:address-proposer` checks the rules, Python and hybrid proposers against the schemas and the logging wrapper. To include the local model, set `CC4_OLLAMA_MODEL`, for example to `qwen2.5:1.5b`.
+- **Held-out set and experiments:** `ext.address-heldout` builds a labelled set from the mapping with a seed. `mise exec -- bb ext:address-proposer-eval --ollama qwen2.5:1.5b` reports these results per proposer, with sample sizes:
+  - wrong confident answers;
+  - recall;
+  - not-sure rate;
+  - time per call.
+
+  It also writes the bridge log and the list of inputs where the rules-only and hybrid readers disagree.
+- **Limits:** the verifier confirms only addresses in `mapping.csv`. Demo wards outside the mapping, typos, `T.P` and zero-padded numbers return `:not-sure`. A street named after a province or ward also returns `:not-sure`. `ext:address-eval` and `parse-hybrid` are unchanged.
+
 ## Business requirement and metric to watch
 
 Shops and buyers paste free-text Vietnamese addresses with `số nhà`, `ngõ`, `ngách`, `hẻm`, abbreviations (`P.`, `Q.`, `TP.`), missing diacritics, and mixed pre-merger and post-merger units. A future sampled human audit could check the **silent misparse rate** for all three address fields on auto-accepted results.
