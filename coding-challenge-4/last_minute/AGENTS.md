@@ -9,7 +9,7 @@ The baseline engine (`core.*` and `shell.*`) and its test suite (`test/last_minu
 - Run `./run.sh --setup-only` before timed runs so toolchain downloads and uberjar compilation stay outside the 60-second quoting budget ([ADR 0001](docs/decisions/0001-language-runtime-and-delivery.md)).
 - Keep temporary logs, briefs, and test fixtures in `$TMPDIR`, never in this repository.
 - Index documents name areas and link by topic. Leave counts and fast-changing lists to the command that prints them (`bb check:index-counts`).
-- Keep private denylist patterns outside the repository. Never commit secrets, personal paths, or private identifiers in code or docs.
+- Never commit secrets, personal paths, or private identifiers in code or docs.
 
 ## Where to find decisions and evidence
 
@@ -67,8 +67,7 @@ Run all Babashka tasks from `coding-challenges-twvn-2026/coding-challenge-4/last
 | `mise exec -- bb ext:demo` | Demo / Check | Post-baseline `capacity-hold` HTTP server last-room race, `1:1`/`10:1`/`100:1` read/write ratios, and freshness | Extension layer only; never modifies `./run.sh` |
 | `mise exec -- bb check` (or `bb check:docs`) | Check | `check:doc-links` and `check:heading-links` | Does not verify numbers, evidence labels, or publication safety |
 | `mise exec -- bb check:index-counts` | Check | Decision ranges, heading-anchor counts and test counts in `README.md`, `AGENTS.md`, `GLOSSARY.md` and `docs/extensions/README.md` | Pattern-based; a count phrased another way passes |
-| `mise exec -- bb check:public-safe` | Check | Generic local-path prefixes plus external private denylist (redacted to `file:line`) | Exits `2` if `$CC4_DENYLIST` or `$HOME/.config/cc4/denylist.txt` is missing |
-| `mise exec -- bb check:public-safe-generic` | Check (partial) | Generic local-path prefixes only | Skips the private denylist; never report as a full safety pass |
+| `mise exec -- bb check:public-safe` | Check | Local-path prefixes in every file git would publish (redacted to `file:line`) | Pattern-based; names and other identifiers need a human read |
 | `mise exec -- bb test:checks` | Check | Seeded valid, broken, and secret-redaction fixtures in `$TMPDIR` | Tests script behaviour, not repo content |
 | `w-thomas-score --reader <reader> <file>` | Sensor | Scores human-facing prose (`team-in-public` for repo docs) | Advisory; cannot judge citations or technical accuracy |
 

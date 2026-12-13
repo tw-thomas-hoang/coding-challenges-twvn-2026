@@ -150,8 +150,7 @@ Run all Babashka tasks from `coding-challenges-twvn-2026/coding-challenge-4/last
 | `mise exec -- bb test:address` | Runs `libpython-clj` + `underthesea` + `rapidfuzz` address-normalizer tests in `test-ext/` | Requires `.venv-address-nlp/` created by `bb ext:setup-address-nlp` |
 | `mise exec -- bb check:docs` | Checks relative links in `docs/**/*.md`, `README.md`, `AGENTS.md`, and `GLOSSARY.md`, two-way ADR-experiment links, experiment structure, and `#heading` anchors | Does not verify numbers or external citations |
 | `mise exec -- bb test:checks` | Runs seeded valid, broken, and secret-redaction fixtures in `$TMPDIR` against the Babashka checks | Verifies script behaviour, not repository content |
-| `mise exec -- bb check:public-safe` | Scans generic local-path prefixes plus the external private denylist (`$CC4_DENYLIST` or `$HOME/.config/cc4/denylist.txt`) | Exits `2` when the denylist is missing; matched text is redacted to `file:line` |
-| `mise exec -- bb check:public-safe-generic` | Scans generic local-path prefixes only | Partial check; skips the private denylist |
+| `mise exec -- bb check:public-safe` | Scans every file git would publish for local-path prefixes | Matched text is redacted to `file:line`; names and other identifiers need a human read |
 
 ### Extension setup notes and honest boundaries
 

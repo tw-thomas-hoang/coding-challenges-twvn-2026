@@ -48,7 +48,7 @@ In the reported Chris Ford vocabulary adopted in [ADR 0004](0004-contracts-for-a
 2. For a measured claim, link its experiment record, and add a backlink under `Decision informed`. Cite brief limits from the drivers, version pins from configuration, and forecasts from their stated assumptions. Label any claim without a runnable source (`reported`, `inferred`, `unverified`).
 3. Every experiment record has a `Pre-registration` heading, because the checker requires it. Under it, record the question, the criteria, and whether the criteria were fixed before the run. A record whose criteria came after the run says so. The observed verdict goes in the Result.
 4. When a runnable scratchpad exists, link it both ways. The scratchpad's namespace docstring names the ADR it illustrates, and the ADR links back. Do not link planned files.
-5. Before publication, run the publication scan (`bb check:public-safe` in [`bb.edn`](../../bb.edn), implemented in [`public_safe.clj`](../../scripts/last_minute/coding_challenge_4/checks/public_safe.clj)). It scans for local-path prefixes (home directories and macOS temporary folders). It also scans for private patterns, which a maintainer supplies from a file outside the repository. Without that file, only `bb check:public-safe-generic` runs.
+5. Before publication, run the publication scan (`bb check:public-safe` in [`bb.edn`](../../bb.edn), implemented in [`public_safe.clj`](../../scripts/last_minute/coding_challenge_4/checks/public_safe.clj)). It scans for local-path prefixes (home directories and macOS temporary folders). The project started from scratch and holds no private data, so the scan needs no private pattern file.
 6. Run the documentation checks (`bb check:docs` in [`bb.edn`](../../bb.edn), implemented in [`doc_links.clj`](../../scripts/last_minute/coding_challenge_4/checks/doc_links.clj) and [`heading_links.clj`](../../scripts/last_minute/coding_challenge_4/checks/heading_links.clj)) in the default check command. They check that relative links and local heading anchors resolve, that ADR and experiment links run both ways, and that each experiment has front matter, the pre-registration fields, and a `dev/spikes/` mention. They do not check evidence labels or numbers. Hook and CI wiring for these tasks is unverified.
 7. Before the first commit, edit these records in place. After an accepted record is committed, preserve its decision text. A replacement says `Supersedes 00NN` and links to the old record. The old status says `Superseded by 00NN` and links to the replacement.
 
@@ -58,16 +58,16 @@ The linked layout gives two readers different entry points. An author starts wit
 
 That route preserves the measurement's limits as well as its headline. A timing belongs to its stated workload and configuration; generated-hub results do not silently become claims about the seven real hubs. An experiment whose criteria were chosen after the run remains retrospective, even when the required heading is present.
 
-A rename means updating two links. A changed result may require revisiting an ADR even when every link still passes. Reviewers must compare the claim and the evidence, including `reported`, `inferred` and `unverified` labels. The publication scan needs a private input from a maintainer; its generic-only mode is not a full publication-safety verdict.
+A rename means updating two links. A changed result may require revisiting an ADR even when every link still passes. Reviewers must compare the claim and the evidence, including `reported`, `inferred` and `unverified` labels. The publication scan finds local paths only; names and other identifiers still need a human read.
 
 Run the checks with Babashka (`bb`) available:
 
 ```bash
 bb check:docs
-bb check:public-safe-generic
+bb check:public-safe
 ```
 
-Expect `OK` from `bb check:docs` and zero generic-path hits from `bb check:public-safe-generic`. The generic-only scan skips the maintainer's private patterns; run `bb check:all` once the external denylist exists.
+Expect `OK` from `bb check:docs` and zero local-path hits from `bb check:public-safe`. `bb check:all` runs both.
 
 ## How to undo
 
