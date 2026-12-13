@@ -25,7 +25,12 @@
    "TP.HCM, Q.1, Q.7, P. Tân Quy"
    "P. Tân Phú, Tỉnh Đồng Nai, Phường Bình Phước"
    "Hẻm 8, P. Bình Phước, P. Tân Phú"
-   "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú"])
+   "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú"
+   "Hẻm 4 Q7, Hà Nội, P. Hàng Đào"
+   "Hẻm 4 TX. Hội An, Đà Nẵng, P. Thạch Thang"
+   "Hẻm 4 Thị xã Hội An, Đà Nẵng, P. Thạch Thang"
+   "Hẻm 4 P2, P4, TP.HCM"
+   "Hẻm 4 Xã Bình Phước, P. Tân Phú"])
 
 (defn- permutations [xs]
   (if (empty? xs)
@@ -41,11 +46,13 @@
 
 (defn- comma-drops
   "Returns `raw` with one comma replaced by a space, for each comma that precedes a
-  tagged part (`P.`, `Phường`, `Q.`, `Quận`, `TP.`, `Tỉnh`)."
+  tagged part: every brief section 2.2 prefix, dotted, spelled out, or attached to a
+  number such as `Q7` or `P2`."
   [raw]
   (let [parts (str/split raw #", ")]
     (for [i (range 1 (count parts))
-          :when (re-find #"(?iu)^(?:p\.|phường|q\.|quận|tp\.|tỉnh)" (nth parts i))]
+          :when (re-find #"(?iU)^(?:(?:p|x|q|h|tt|tx|tp)[.\d\s]|(?:phường|xã|thị trấn|quận|huyện|thị xã|thành phố|tỉnh)\b)"
+                         (nth parts i))]
       (str (str/join ", " (subvec parts 0 i)) " " (str/join ", " (subvec parts i))))))
 
 (def ^:private spellings
