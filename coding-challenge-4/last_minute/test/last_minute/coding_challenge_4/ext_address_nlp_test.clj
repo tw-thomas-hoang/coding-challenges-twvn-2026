@@ -7,6 +7,23 @@
 
 (def ^:private gaz (anlp/load-gazetteer "../data" "data/ext"))
 
+(deftest mapped-old-ward-retains-its-district
+  ;; The public mapping places Bến Nghé in District 1 and maps it to Sài Gòn.
+  (doseq [[raw expected]
+          [["P. Bến Nghé, Q.1, TP.HCM"
+            {:province "hồ chí minh" :district "1" :ward "bến nghé"}]
+           ["P. Sai Gon, HCM"
+            {:province "hồ chí minh" :district nil :ward "sài gòn"}]]]
+    (testing raw
+      (let [result (anlp/parse-deterministic gaz raw)]
+        (is (= :auto (:route result)))
+        (is (= expected (:address result))))))
+
+  (testing "the same ward cannot be auto-accepted under a conflicting known district"
+    (let [result (anlp/parse-deterministic gaz "P. Bến Nghé, Q.7, TP.HCM")]
+      (is (= :fallback (:route result)))
+      (is (nil? (get-in result [:address :ward]))))))
+
 (deftest pii-redaction-strips-phone-numbers-and-house-alley-numbers
   (testing "phone numbers and house/alley numbers are never preserved in redacted-preview"
     (let [raw "Số 12/4 ngõ 85 ngách 3 phố Hàng Bạc, P. Hàng Bạc, Q. Hoàn Kiếm, TP. Hà Nội gọi 0909123456"

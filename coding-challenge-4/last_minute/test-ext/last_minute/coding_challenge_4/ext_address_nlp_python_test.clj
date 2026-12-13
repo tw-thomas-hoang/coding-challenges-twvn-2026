@@ -14,6 +14,11 @@
 
 (use-fixtures :once with-python)
 
+(deftest hybrid-preserves-district-ward-conflict-as-an-abstention
+  (let [result (py-anlp/parse-hybrid gaz "P. Ben Nghe, Q.7, TP.HCM")]
+    (is (= :fallback (:route result)))
+    (is (nil? (get-in result [:address :ward])))))
+
 (deftest python-fallback-recovers-typos-and-unpunctuated-hcmc-hem-addresses
   (testing "deterministic path stays fast and never invokes Python on clean input"
     (let [res (py-anlp/parse-hybrid gaz "Hẻm 212/15/4B Nguyễn Trãi, P. Phạm Ngũ Lão, Q. 1, TP.HCM")]
