@@ -209,8 +209,9 @@
                     (str/replace note-re "")
                     (str/replace #"^[\s,;\-]+|[\s,;\-]+$" ""))
         ;; A tag also starts a part when its comma is missing, so no tagged token hides.
-        ;; `U` makes `\b` Unicode-aware, so `Hà` is not read as the `H` tag.
-        tag-start #"(?iU)\s+(?=(?:P\.?|Phường|Phuong|Q\.?|Quận|Quan|H\.?|Huyện|Huyen|TP\.?|Tỉnh|Tinh|HCM)\b)"]
+        ;; `U` makes `\b` Unicode-aware, so `Hà` is not read as the `H` tag; a digit may
+        ;; follow a tag directly, as in `Q7`.
+        tag-start #"(?iU)\s+(?=(?:P|Phường|Phuong|X|Xã|Xa|TT|Thị\s+trấn|Thi\s+tran|Q|Quận|Quan|H|Huyện|Huyen|TX|Thị\s+xã|Thi\s+xa|TP|Thành\s+phố|Thanh\s+pho|Tỉnh|Tinh|HCM)(?:\b|(?=\d)))"]
     (into []
           (comp (mapcat #(str/split (str/replace % tag-start ", ") #","))
                 (map str/trim)
