@@ -2,6 +2,7 @@
 
 - Status: Accepted, 2026-12-13
 - Supersedes [0002](0002-domain-values.md)
+- Startup-schema consequence superseded by [0011](0011-floor-capacity-at-the-booking-boundary.md)
 - Drivers: `exact-numbers`, `check-order`, `data-folder-is-truth`, `arrival-order` ([drivers](../drivers.md))
 
 ## Decision

@@ -167,9 +167,9 @@ The order reader classifies JSON measurement tokens from their digits and decima
 
 Pricing can produce a base fee, surcharge or total above `Long/MAX_VALUE`. The engine writes each as an exact JSON integer. Readers must use an exact integer parser to preserve large amounts. Pricing configuration inputs and capacity-board grams still use signed 64-bit integers. [ADR 0010](docs/decisions/0010-exact-arithmetic-and-representation-bounds.md) explains the representation choices and their trade-offs.
 
-A capacity board accepts non-negative kilograms that convert exactly to signed 64-bit whole grams, including `1.0`, `1.5` and zero. A value that needs a fraction of a gram, a negative value or an overflow fails startup validation. A positive order at an order-day hub with zero capacity receives `TOO_HEAVY`. This is the team's interpretation of [§2.1](../README.md#21-example-data) and [§2.3](../README.md#23-dispatch-ac-05).
+A capacity board accepts non-negative decimal kilograms with a signed 64-bit whole-gram floor. Since order weights and bookings use whole grams, the floor preserves each capacity comparison. Capacity below one gram has the same booking effect as zero, so a positive order at that hub on the order date receives `TOO_HEAVY`. Negative values and overflowing floors fail startup validation. [ADR 0011](docs/decisions/0011-floor-capacity-at-the-booking-boundary.md) records the proof and the team's interpretation of the public format.
 
-Name normalisation and blank district checks use Java whitespace and Unicode space separators (`Zs`), including non-breaking space and em space. District presence is checked before stripping administrative prefixes. This is the team's interpretation of the space and address rules in [§2.2](../README.md#22-pricing-rules) and [§2.4](../README.md#24-merger-day-ac-06).
+Name normalisation and blank district checks use Java whitespace and Unicode space separators (`Zs`), including non-breaking space and em space. District presence is checked before stripping administrative prefixes. A prefix delimiter can include a dot with a space on either side, as in `Q . 1`. This is the team's interpretation of the space and address rules in [§2.2](../README.md#22-pricing-rules) and [§2.4](../README.md#24-merger-day-ac-06).
 
 A shortest route longer than signed 64-bit kilometres fails at quote time, even though the search can compare larger detours. Transit settings that overflow the day count or the Java calendar also fail at quote time. Pickup scans one day at a time without an explicit search horizon when future capacity stays insufficient. The official examples and load data stay within the supported ranges.
 
@@ -179,7 +179,7 @@ A temporary probe on `9e481ab` reported that a 21-million-character ASCII order 
 
 The brief leaves the intended configuration bounds and conflicts between fee-file vehicle or fuel assignments and the written rules open.
 
-In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). The [free-text address demo](docs/extensions/address-nlp.md) abstains on known district–ward conflicts and can still infer districts for ward-only demo rows with no old district in the public mapping.
+In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). The [free-text address demo](docs/extensions/address-nlp.md) abstains on known district–ward conflicts even when the recognised tokens are reordered, and can still infer districts for ward-only demo rows with no old district in the public mapping.
 
 ## Working with AI
 
