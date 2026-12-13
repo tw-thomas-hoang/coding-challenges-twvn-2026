@@ -128,7 +128,7 @@ bash dev/spikes/address-cold-start/rerun.sh
 
 To create a persistent local venv at `.venv-address-nlp/` for interactive use instead of a temporary directory, run `mise exec -- bb ext:setup-address-nlp`, then `mise exec -- bb test:address` and `mise exec -- bb ext:address-eval`.
 
-Expect `Ran 7 tests containing 41 assertions. 0 failures, 0 errors.` Compare the evaluation summary with the [42-case observations](extensions/address-nlp.md#evaluation-on-labelled-addresses). `ext:address-eval` prints the figures. Java native-access warnings from `libpython-clj` are expected. Budget `10` to `30` seconds with cached wheels, or `1` to `2` minutes on cold wheel download.
+Expect `0 failures, 0 errors.` Compare the evaluation summary with the [42-case observations](extensions/address-nlp.md#evaluation-on-labelled-addresses). `ext:address-eval` prints the figures. Java native-access warnings from `libpython-clj` are expected. Budget `10` to `30` seconds with cached wheels, or `1` to `2` minutes on cold wheel download.
 
 ### Step 4d: Full five-act story demo
 

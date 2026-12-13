@@ -116,6 +116,18 @@ Grace directed the follow-up to use the public specification and independently d
 
 Codex checked additional input classes using exact rational arithmetic without calling the team’s Python oracle. For the address extension, Codex labelled a separate synthetic panel from the public mapping before comparing the two builds. Both checks used temporary harnesses. The linked regressions and the [published evaluation command](extensions/address-nlp.md) provide the repository evidence.
 
+## Review corrections while the author was away
+
+The pull request review found address inputs that both parsers auto-accepted although the same tokens abstained in another order, case or punctuation. An agent (Claude Opus 5.5) working for the reviewer, @tw-thomas-hoang, wrote these pairs while the author, @gracephan-vn, was away. Each pair adds a metamorphic sensor next to its regression: a rewrite of an abstaining address must never return `:auto`.
+
+| Change and regression | Test-only RED | GREEN | What the agent observed |
+| --- | --- | --- | --- |
+| [Dropped and competing explicit districts](../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) and [hybrid integration](../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj) | `ebd5260` | `24afd6e` | RED had 21 failures in each suite, including 15 reorderings that turned an abstention into `:auto`. The fix abstains on two district tags or a district of another province before any Python call. |
+| [Uppercase and NFD administrative tags](../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) and [hybrid integration](../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj) | `63f29d0` | `2f65b0b` | RED had 8 deterministic and 12 hybrid failures. The fix normalises to NFC and folds Vietnamese capitals before it assigns a role. |
+| [A ward hidden by a missing comma](../test/last_minute/coding_challenge_4/ext_address_nlp_test.clj) and [hybrid integration](../test-ext/last_minute/coding_challenge_4/ext_address_nlp_python_test.clj) | `e58e598` | `22cf8e8` | RED had 11 deterministic and 68 hybrid failures. The fix splits before a tag inside every part. A first attempt split `TP. Hà Nội` at `Hà`, because Java's default `\b` is ASCII-only; the existing Hà Nội test caught it. |
+
+The 42-case evaluation stayed at the same full-match and precision figures after each implementation commit.
+
 ## Still to add
 
 - **Participant verification.** The four participant calculations for pricing, merger compatibility, rejection precedence and duplicate replay are pending presentation preparation.
