@@ -162,6 +162,26 @@
       (is (= :reason/unknown-ward (:reason (pricing/evaluate-order sample-rules from-old-bad))))
       (is (= :reason/unknown-new-address (:reason (pricing/evaluate-order sample-rules from-new-bad)))))))
 
+(deftest unicode-space-only-districts-follow-merger-validation-rules
+  (let [new-addr {:province "Hồ Chí Minh" :ward "Sài Gòn"}
+        old-addr {:province "Hồ Chí Minh" :district "Quận 1" :ward "Bến Nghé"}
+        quote-once (fn [day weight from to]
+                     (let [order (norm/parse-order {:order_id "spacing" :created_at day
+                                                    :weight_g weight :from from :to to})]
+                       (first (dispatch/quote-orders-pure sample-rules [order]))))
+        post-merger (quote-once "2025-07-01" 1500 new-addr new-addr)]
+    (is (= "quoted" (:status post-merger)))
+    (doseq [spacing [" " "\u00a0" "\u2003" "\u00a0\t\u202f"]]
+      (let [addr (assoc new-addr :district spacing)]
+        (is (= "MISSING_DISTRICT" (:reason (quote-once "2025-06-30" 0 addr old-addr))))
+        (is (= post-merger (quote-once "2025-07-01" 1500 addr new-addr)))))
+    (is (= post-merger (quote-once "2025-07-01" 1500
+                                   {:province "TP.\u00a0Hồ Chí Minh"
+                                    :district "Q\u20031" :ward "Bến\u202fNghé"}
+                                   new-addr)))
+    (is (= "UNKNOWN_WARD" (:reason (quote-once "2025-07-01" 1500
+                                               (assoc new-addr :district "Q.") new-addr))))))
+
 (deftest shifted-merger-date-is-read-from-rules-never-hardcoded
   (let [shifted-rules (assoc sample-rules :merger-date (LocalDate/parse "2025-08-01"))
         ord (norm/parse-order {:order_id "s1" :created_at "2025-07-15" :weight_g 1500

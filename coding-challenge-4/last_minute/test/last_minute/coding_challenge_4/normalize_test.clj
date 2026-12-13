@@ -51,6 +51,16 @@
     (is (= "quảng nam" (norm/normalize-name "Quảng Nam")))
     (is (not= (norm/normalize-name "HCM") (norm/normalize-name "Hồ Chí Minh")))))
 
+(deftest unicode-space-separators-trim-collapse-and-delimit-prefixes
+  (doseq [code-point (concat [0x0020 0x00a0 0x1680] (range 0x2000 0x200b)
+                             [0x202f 0x205f 0x3000])]
+    (let [space (char code-point)]
+      (is (= "bình dương"
+             (norm/normalize-name (str space "Tỉnh" space "Bình" space space "Dương" space)))
+          (format "space separator U+%04X" code-point))))
+  (is (= "1" (norm/normalize-name "Q.\u00a01")))
+  (is (= "bình\u200bdương" (norm/normalize-name "Bình\u200bDương"))))
+
 (deftest checked-value-records-guard-units-and-non-negative-bounds
   (testing "valid money, weight, and distance values construct typed records"
     (is (= 35000 (:vnd (domain/money-vnd 35000))))
