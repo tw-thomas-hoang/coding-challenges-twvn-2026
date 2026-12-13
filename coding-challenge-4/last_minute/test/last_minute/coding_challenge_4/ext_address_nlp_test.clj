@@ -3,7 +3,9 @@
   disambiguation, ward-point attachment, and PII redaction (no house or phone numbers logged)."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [last-minute.coding-challenge-4.ext.address-nlp :as anlp]))
+            [last-minute.coding-challenge-4.ext.address-nlp :as anlp])
+  (:import [java.text Normalizer Normalizer$Form]
+           [java.util Locale]))
 
 (def ^:private gaz (anlp/load-gazetteer "../data" "data/ext"))
 
@@ -29,6 +31,12 @@
   "Returns every order of the comma-separated parts of `raw`, joined with `\", \"`."
   [raw]
   (map #(str/join ", " %) (permutations (str/split raw #", "))))
+
+(def ^:private spellings
+  "Rewrites the brief allows in input names: case, and Unicode NFD instead of NFC."
+  {:upper #(.toUpperCase ^String % Locale/ROOT)
+   :lower #(.toLowerCase ^String % Locale/ROOT)
+   :nfd #(Normalizer/normalize ^String % Normalizer$Form/NFD)})
 
 (deftest mapped-old-ward-retains-its-district
   ;; The public mapping places Bến Nghé in District 1 and maps it to Sài Gòn.
@@ -153,6 +161,27 @@
           raw (reorderings seed)]
     (testing (str seed " reordered as " raw)
       (is (= :fallback (:route (anlp/parse-deterministic gaz raw)))))))
+
+(deftest administrative-tags-are-recognised-in-any-case-and-unicode-form
+  (doseq [raw ["P. Tân Phú, Tỉnh Đồng Nai, Phường Bình Phước"
+               "P. Tân Phú, Tỉnh Đồng Nai, PHƯỜNG BÌNH PHƯỚC"
+               ((:nfd spellings) "P. Tân Phú, Tỉnh Đồng Nai, Phường Bình Phước")]]
+    (testing raw
+      (is (= [:fallback :ambiguous-ward]
+             ((juxt :route :reason) (anlp/parse-deterministic gaz raw))))))
+  (doseq [raw ["PHƯỜNG BẾN NGHÉ, QUẬN 1, TP. HỒ CHÍ MINH"
+               ((:nfd spellings) "Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh")]]
+    (testing raw
+      (is (= [:auto {:province "hồ chí minh" :district "1" :ward "bến nghé"}]
+             ((juxt :route :address) (anlp/parse-deterministic gaz raw)))))))
+
+(deftest case-and-unicode-form-never-turn-an-abstention-into-auto
+  (doseq [seed abstaining-addresses
+          raw (reorderings seed)
+          [spelling rewrite] spellings
+          :let [rewritten (rewrite raw)]]
+    (testing (str seed " as " (name spelling) " " rewritten)
+      (is (= :fallback (:route (anlp/parse-deterministic gaz rewritten)))))))
 
 (deftest exact-administrative-conflicts-use-mapping-or-abstain
   (let [result (anlp/parse-deterministic gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]
