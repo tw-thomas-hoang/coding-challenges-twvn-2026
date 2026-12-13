@@ -38,6 +38,8 @@ Expect `1000000` output lines and the SHA-256 shown above. In a clean checkout o
 
 ## Submission requirements and evidence
 
+The [rubric evidence map](docs/rubric-evidence-map.md) links each public criterion to code, decisions, tests and reproducible results.
+
 | [Public requirement](../README.md#31-deliverables) | Where to verify |
 | --- | --- |
 | Launcher and worked examples (§§2.7 and 3.1) | [Launcher](run.sh), [public examples](../examples/worked-examples.json) and the command in [Run the submission](#run-the-submission). |

@@ -64,8 +64,9 @@ These are observations from the commands above on specific revisions. See the [d
 | --- | --- | --- | --- |
 | `7b6fa3e` | 42 tests, 367 assertions passed | 19 blocks passed | 10.75 s after setup, matching Python oracle output |
 | `6046b07` | 44 tests, 377 assertions passed | 19 blocks, 22 orders passed | 10.87 s including decompression and excluding setup. Both implementations emitted 1,000,000 lines and matched the canonical SHA-256 above |
+| `ac01447` | 48 tests, 430 assertions passed | 19 blocks, 22 orders passed | 11.25 s including decompression and excluding setup. Both implementations emitted 1,000,000 lines with byte-identical output and the canonical SHA-256 above |
 
-The [README setup example](../README.md#run-the-submission) records a separate `2d2565f` observation using decompressed input. Record fresh results for the integrated commit and the machine used for the demo.
+The [README setup example](../README.md#run-the-submission) records a separate `2d2565f` observation using decompressed input. The fresh `ac01447` export built its JAR in 5.78 s with tools and dependencies cached. The same export passed the documentation check, the 12 check-script fixtures, the HTTP suite (10 tests, 112 assertions) and the hybrid address suite (3 tests, 18 assertions). The map-dependent suite was outside this rerun.
 
 ## Step 4: Verify each current extension
 
