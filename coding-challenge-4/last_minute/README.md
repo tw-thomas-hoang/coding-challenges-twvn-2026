@@ -27,8 +27,9 @@ The repository contains two kinds of executable entry point: the judged `./run.s
 flowchart LR
   subgraph judged["Judged entry point (./run.sh)"]
     stdin["JSONL on stdin"] -->|"streams lines"| stream["shell.cli + shell.stream"]
-    stream -->|"parses & prices"| core["core.normalize + core.pricing + core.routes"]
-    core -->|"allocates & deduplicates"| disp["core.dispatch"]
+    stream -->|"classifies measurements and parses the order"| intake["core.normalize"]
+    stream -->|"dispatches each parsed order"| disp["core.dispatch"]
+    disp -->|"prices only first-seen orders"| core["core.pricing + core.routes"]
     disp -->|"mutates run-local state"| dstate["core.dispatch-state (HubCapacityBook, SeenOrders)"]
     stream -->|"flushes ordered JSONL"| stdout["JSONL on stdout"]
   end
@@ -131,13 +132,11 @@ Five other proposals (split linehaul and last mile, price-lock window, pickup cu
 
 ### Documented contract and demo limitations
 
-Baseline measurement intake preserves exact positive whole numbers, including values above `Long/MAX_VALUE`. Invalid weight remains `nil`; valid weight above the domain record's range uses `:weight/above-long-range` until the final capacity check. Dimensions retain exact integers because division by five can produce a bounded chargeable weight from an oversized dimension. Volumetric arithmetic promotes only when needed, and quoted weights still use checked `WeightGrams` records with signed-long grams. The public `core.normalize/parse-pos-whole` helper retains its bounded contract for extension callers.
+The order reader classifies JSON measurement tokens from their digits and decimal position. It keeps the exact positive integer wherever it can affect a quote. A dimension is exact through five times `Long/MAX_VALUE`. Any larger dimension makes volumetric weight exceed signed long because the other dimensions are at least one centimetre. An oversized valid weight reaches the final capacity check, after the earlier business checks. Fractional and invalid measurements keep their existing rejection reasons. Quoted weights use checked `WeightGrams` records.
 
 Pricing can produce a base fee, surcharge or total above `Long/MAX_VALUE`. The engine writes each as an exact JSON integer. Readers must use an exact integer parser to preserve large amounts. Pricing configuration inputs and capacity-board grams still use signed 64-bit integers.
 
 Three numeric limits remain for custom data. A capacity board whose kilograms overflow signed 64-bit grams fails at startup. A shortest route longer than signed 64-bit kilometres fails at quote time, even though the search can compare larger detours. Transit settings that overflow the day count or the Java calendar also fail at quote time. The brief supplies no numeric ceiling or rejection reason for these cases. The official examples and load data stay within the supported ranges.
-
-The JSON reader limits number token length. A valid 1,001-digit integer weight fails during parsing before it can reach the capacity check. The brief does not specify a token length limit or a rejection reason for that case.
 
 In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). Similarly, `ext.address-nlp/load-gazetteer` seeds ward-only rows from `data/ext/wards.csv` across known districts of the same city, so conflicting `(district, ward)` combinations whose ward appears in `wards.csv` can match deterministically (inferred from source).
 

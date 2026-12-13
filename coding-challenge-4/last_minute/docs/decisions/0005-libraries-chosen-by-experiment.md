@@ -7,6 +7,8 @@
 
 We propose Jsonista with exact decimal parsing for JSON, `java.time.LocalDate` for dates, Malli for validation, and `org.clojure/data.csv` for `mapping.csv`. Test, profiling and demo tools stay out of the runtime package.
 
+The order reader now uses Jackson's token API for the four measurement fields. Jackson validates the JSON number syntax. The normalizer determines whether each token is a positive whole number before converting it. Jsonista still reads addresses and writes quotes. The original exact-decimal experiment describes the earlier reader and its tested inputs.
+
 We chose the first three by experiment. We did not compare CSV readers; the brief fixes the CSV format for `mapping.csv`, and `data.csv` is the standard Clojure reader.
 
 The measurements below use Java Development Kit (JDK) 21. They do not measure the proposed JDK 25 delivery.
