@@ -190,5 +190,21 @@
                           (do (binding [*out* *err*] (println "FAIL: Reflection warnings detected during address test run."))
                               (System/exit 1))
                           :else nil))}
+  test:address-proposer {:doc "Run the proposer contract test at the Clojure–Python boundary (set CC4_OLLAMA_MODEL to include ollama)"
+                         :requires ([babashka.process :as process]
+                                    [clojure.string :as str])
+                         :task (let [res (process/shell {:continue true :out :string :err :string}
+                                                        "clojure" "-M:test:ext-address-nlp-test"
+                                                        "-m" "last-minute.coding-challenge-4.test-runner"
+                                                        "last-minute.coding-challenge-4.ext-address-proposer-contract-test")
+                                     combined (str (:out res) "\n" (:err res))]
+                                 (print (:out res)) (flush)
+                                 (binding [*out* *err*] (println (str/trimr (or (:err res) ""))))
+                                 (cond
+                                   (not (zero? (:exit res))) (System/exit (:exit res))
+                                   (str/includes? combined "Reflection warning")
+                                   (do (binding [*out* *err*] (println "FAIL: Reflection warnings detected."))
+                                       (System/exit 1))
+                                   :else nil))}
   ext:address-eval {:doc "Run Vietnamese address normalisation evaluation (deterministic gazetteer + libpython-clj underthesea fallback)"
                     :task (apply shell "clojure" "-M:ext-address-nlp" "-m" "last-minute.coding-challenge-4.ext.address-nlp-python" *command-line-args*)}}}
