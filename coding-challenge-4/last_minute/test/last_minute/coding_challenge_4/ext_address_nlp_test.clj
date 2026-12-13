@@ -65,3 +65,20 @@
   (testing "unmatched or typo input fails closed to :fallback"
     (let [res (anlp/parse-deterministic gaz "Hẻm 8, P. Tan Phng, Q. 7, HCM")]
       (is (= :fallback (:route res))))))
+
+(deftest reordered-administrative-tokens-preserve-district-ward-consistency
+  (doseq [order [[0 1 2] [0 2 1] [1 0 2] [1 2 0] [2 0 1] [2 1 0]]
+          district ["1" "7"]]
+    (let [parts ["P. Bến Nghé" (str "Q." district) "TP.HCM"]
+          raw (str/join ", " (map parts order))
+          result (anlp/parse-deterministic gaz raw)]
+      (testing raw
+        (if (= "1" district)
+          (do
+            (is (= :auto (:route result)))
+            (is (= {:province "hồ chí minh" :district "1" :ward "bến nghé"}
+                   (:address result))))
+          (do
+            (is (= [:fallback :district-ward-conflict]
+                   ((juxt :route :reason) result)))
+            (is (nil? (get-in result [:address :ward])))))))))

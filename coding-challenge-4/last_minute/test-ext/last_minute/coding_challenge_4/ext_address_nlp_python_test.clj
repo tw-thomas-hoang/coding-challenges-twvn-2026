@@ -50,3 +50,13 @@
     (is (>= (double (:auto-precision ev)) 0.95))
     (is (>= (double (:full-accuracy ev)) 0.80))
     (is (pos? (long (:python-recovered ev))))))
+
+(deftest hybrid-keeps-reordered-known-conflicts-out-of-python-fallback
+  (doseq [raw ["Q.7, P. Ben Nghe, TP.HCM"
+               "P. Ben Nghe, TP.HCM, Q.7"
+               "TP.HCM, P. Ben Nghe, Q.7"]]
+    (testing raw
+      (let [result (py-anlp/parse-hybrid gaz raw)]
+        (is (= [:deterministic :fallback :district-ward-conflict]
+               ((juxt :method :route :reason) result)))
+        (is (nil? (get-in result [:address :ward])))))))
