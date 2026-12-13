@@ -82,3 +82,16 @@
       (let [result (py-anlp/parse-hybrid gaz raw)]
         (is (= :auto (:route result)))
         (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
+
+(deftest hybrid-preserves-exact-administrative-conflict-decisions
+  (let [result (py-anlp/parse-hybrid gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]
+    (is (= [:deterministic :fallback :ambiguous-ward {:province "đồng nai" :district nil :ward nil}]
+           ((juxt :method :route :reason :address) result))))
+  (let [result (py-anlp/parse-hybrid gaz "Hoàn Kiếm, Hà Nội, Hàng Bạc")]
+    (is (= [:auto {:province "hà nội" :district "hoàn kiếm" :ward "hàng bạc"}]
+           ((juxt :route :address) result))))
+  (let [python-called? (atom false)]
+    (with-redefs [py-anlp/parse-python-fallback
+                  (fn [& _] (reset! python-called? true) {})]
+      (py-anlp/parse-hybrid gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")
+      (is (false? @python-called?)))))

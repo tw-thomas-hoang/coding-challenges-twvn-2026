@@ -109,3 +109,11 @@
       (let [result (anlp/parse-deterministic gaz raw)]
         (is (= :auto (:route result)))
         (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
+
+(deftest exact-administrative-conflicts-use-mapping-or-abstain
+  (let [result (anlp/parse-deterministic gaz "Hẻm 8, P. Bình Phước, Tỉnh Đồng Nai, P. Tân Phú")]
+    (is (= [:fallback :ambiguous-ward {:province "đồng nai" :district nil :ward nil}]
+           ((juxt :route :reason :address) result))))
+  (let [result (anlp/parse-deterministic gaz "Hoàn Kiếm, Hà Nội, Hàng Bạc")]
+    (is (= [:auto {:province "hà nội" :district "hoàn kiếm" :ward "hàng bạc"}]
+           ((juxt :route :address) result)))))
