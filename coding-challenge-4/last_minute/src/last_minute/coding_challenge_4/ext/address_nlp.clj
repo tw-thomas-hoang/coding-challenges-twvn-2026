@@ -35,6 +35,9 @@
 (def ^:private district-prefix-re
   #"(?i)^(?:quận|quan|huyện|huyen|thị xã|thi xa|q|h|tx)(?:\.\s*|\s+|(?=\d))")
 
+(def ^:private province-prefix-re
+  #"(?i)^(?:tỉnh|tinh|thành phố|thanh pho|tp)(?:\s*\.\s*|\s+)")
+
 (def ^:private alley-re
   #"(?i)(?:\bngõ\b|\bngo\b|\bngách\b|\bngach\b|\bhẻm\b|\bhem\b|\bkiệt\b|\bkiet\b|\bsẹc\b|\bsec\b|\b\d+/\d+)")
 
@@ -116,6 +119,7 @@
   - `:districts-by-prov` `{norm-prov -> #{norm-district ...}}`
   - `:wards-by-prov-dist` `{[norm-prov norm-dist] -> #{norm-ward ...}}`
   - `:wards-by-prov` `{norm-prov -> #{norm-ward ...}}`
+  - `:mapped-wards-by-prov` the same index before adding demo-only wards
   - `:mapped-old-wards` set of `[norm-prov norm-ward]` pairs with districts in `mapping.csv`
   - `:wards-table` ward lookup table from `ext.data/load-wards-csv`
 
@@ -154,20 +158,22 @@
         (swap! wards-by-prov-dist update [op od] (fnil conj #{}) ow)
         (swap! wards-by-prov update np (fnil conj #{}) nw)
         (swap! wards-by-prov update op (fnil conj #{}) ow)))
-    ;; Ward-only rows may extend the demo catalogue, but cannot override a mapped district.
-    (doseq [[[city ward] _] wards-table]
-      (swap! wards-by-prov update city (fnil conj #{}) ward)
-      (doseq [d (get @districts-by-prov city)
-              :when (not (contains? mapped-old-wards [city ward]))]
-        (swap! wards-by-prov-dist update [city d] (fnil conj #{}) ward)))
-    {:prov-exact prov-exact
-     :prov-ascii prov-ascii
-     :aliases aliases
-     :districts-by-prov @districts-by-prov
-     :wards-by-prov-dist @wards-by-prov-dist
-     :wards-by-prov @wards-by-prov
-     :mapped-old-wards mapped-old-wards
-     :wards-table wards-table}))
+    (let [mapped-wards-by-prov @wards-by-prov]
+      ;; Ward-only rows may extend the demo catalogue, but cannot override a mapped district.
+      (doseq [[[city ward] _] wards-table]
+        (swap! wards-by-prov update city (fnil conj #{}) ward)
+        (doseq [d (get @districts-by-prov city)
+                :when (not (contains? mapped-old-wards [city ward]))]
+          (swap! wards-by-prov-dist update [city d] (fnil conj #{}) ward)))
+      {:prov-exact prov-exact
+       :prov-ascii prov-ascii
+       :aliases aliases
+       :districts-by-prov @districts-by-prov
+       :wards-by-prov-dist @wards-by-prov-dist
+       :wards-by-prov @wards-by-prov
+       :mapped-wards-by-prov mapped-wards-by-prov
+       :mapped-old-wards mapped-old-wards
+       :wards-table wards-table})))
 
 (defn match-token
   "Matches `raw-tok` against `exact-map`, `ascii-map`, and optional `aliases` (may be
@@ -250,12 +256,66 @@
                       candidate))))
               candidates))))
 
+(defn- province-selection
+  "Selects a recognised province by tag or unambiguous mapping evidence. Returns
+  its token index and match, or a reason to abstain."
+  [gaz parts]
+  (let [last-index (dec (count parts))
+        indexes (distinct (concat [last-index 0] (range 1 last-index)))
+        candidates (keep (fn [i]
+                           (let [part (nth parts i)]
+                             (when-let [m (match-token part (:prov-exact gaz) (:prov-ascii gaz) (:aliases gaz))]
+                               {:index i :match m
+                                :role (or (token-admin-hint part)
+                                          (when (re-find province-prefix-re part) :province))})))
+                         indexes)
+        explicit (filter #(= :province (:role %)) candidates)
+        eligible (remove #(#{:ward :district} (:role %)) candidates)
+        province #(get-in % [:match :value])
+        first-province (province (first eligible))
+        mapped (:mapped-wards-by-prov gaz)
+        ambiguous {:reason :ambiguous-province}]
+    (cond
+      (seq explicit)
+      (if (apply = (map province explicit)) (first explicit) ambiguous)
+
+      (empty? eligible)
+      (if (seq candidates) ambiguous {:reason :unknown-province})
+
+      (and (apply = (map province eligible))
+           (not-any? (fn [[p wards]]
+                       (and (not= p first-province)
+                            (contains? wards first-province)))
+                     mapped))
+      (first eligible)
+
+      :else
+      (let [supported
+            (filter
+             (fn [{:keys [index] :as candidate}]
+               (let [p (province candidate)
+                     wards (get mapped p)
+                     exact (zipmap wards wards)
+                     ascii (into {} (map (fn [w] [(norm-ascii w) w])) wards)
+                     ward-token? (fn [i]
+                                   (let [part (nth parts i)]
+                                     (and (not= :district (token-admin-hint part))
+                                          (match-token part exact ascii nil))))]
+                 ;; Every competing province name must make sense as a ward here.
+                 (and (some ward-token? (remove #{index} indexes))
+                      (every? #(or (= p (province %)) (ward-token? (:index %))) eligible))))
+             eligible)]
+        (if (and (seq supported) (apply = (map province supported)))
+          (first supported)
+          ambiguous)))))
+
 (defn parse-deterministic
   "Parses Vietnamese address text `raw` against `gaz` (see `load-gazetteer`) with
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
-  2-level wards before pre-merger district matching. A known district and old ward are checked together regardless of position when the
-  tokens have prefixes or unambiguous names. A conflict forces `:fallback` with reason `:district-ward-conflict` at any threshold.
+  2-level wards before pre-merger district matching. A known district and old ward are
+  checked together in any order when tagged or unambiguous. Conflicting pairs and
+  unresolved province choices force `:fallback` at any threshold.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
   - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
@@ -271,26 +331,20 @@
    (let [parts (split-address-parts (str raw))]
      (if (empty? parts)
        (finish-result gaz raw {:province nil :district nil :ward nil} 0.0 :deterministic threshold :empty)
-       (let [province-match #(match-token % (:prov-exact gaz) (:prov-ascii gaz) (:aliases gaz))
-             tail-m (province-match (peek parts))
-             head-m (when (and (nil? tail-m) (>= (count parts) 2))
-                      (province-match (first parts)))
-             middle (when-not (or tail-m head-m)
-                      (some (fn [i]
-                              (when-let [m (province-match (nth parts i))]
-                                [i m]))
-                            (range 1 (dec (count parts)))))
-             [prov p-conf rest-parts]
-             (cond
-               tail-m [(:value tail-m) (:confidence tail-m) (pop parts)]
-               head-m [(:value head-m) (* 0.95 (double (:confidence head-m))) (vec (reverse (subvec parts 1)))]
-               middle (let [[i m] middle]
-                        [(:value m) (* 0.95 (double (:confidence m)))
-                         (into (subvec parts 0 i) (subvec parts (inc i)))])
-               :else [nil 0.0 parts])]
-         (if (nil? prov)
-           (finish-result gaz raw {:province nil :district nil :ward nil} 0.20 :deterministic threshold :unknown-province)
-           (let [last-tok (when (seq rest-parts) (peek rest-parts))
+       (let [{:keys [index match reason]} (province-selection gaz parts)
+             prov (:value match)]
+         (if reason
+           (let [ambiguous? (= :ambiguous-province reason)]
+             (cond-> (finish-result gaz raw {:province nil :district nil :ward nil}
+                                    (if ambiguous? 0.0 0.20) :deterministic threshold reason)
+               ambiguous? (assoc :route :fallback)))
+           (let [tail? (= index (dec (count parts)))
+                 p-conf (* (if tail? 1.0 0.95) (double (:confidence match)))
+                 rest-parts (cond
+                              tail? (pop parts)
+                              (zero? index) (vec (reverse (subvec parts 1)))
+                              :else (into (subvec parts 0 index) (subvec parts (inc index))))
+                 last-tok (peek rest-parts)
                  last-hint (when last-tok (token-admin-hint last-tok))
                  dist-cands (get-in gaz [:districts-by-prov prov] #{})
                  dist-exact (into {} (map (fn [d] [d d])) dist-cands)
