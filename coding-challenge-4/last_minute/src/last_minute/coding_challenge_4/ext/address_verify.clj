@@ -94,7 +94,10 @@
            ["thị xã" #{:district}] ["thi xa" #{:district}] ["tx" #{:district}]
            ["phường" #{:ward}] ["phuong" #{:ward}] ["p" #{:ward}]
            ["xã" #{:ward}] ["xa" #{:ward}] ["x" #{:ward}]
-           ["thị trấn" #{:ward}] ["thi tran" #{:ward}] ["tt" #{:ward}]])))
+           ["thị trấn" #{:ward}] ["thi tran" #{:ward}] ["tt" #{:ward}]
+           ;; English labels: an unread `District 1` would hide a district.
+           ["province" #{:province}] ["city" province+district]
+           ["district" #{:district}] ["ward" #{:ward}] ["commune" #{:ward}]])))
 
 (def ^:private landmark-words
   "Words that place the address near something rather than at it."
@@ -144,7 +147,8 @@
 (defn load-reference
   "Returns the verifier reference built from `mapping.csv` and `provinces.json` in
   `data-dir` and `wards.csv` and `address-aliases.json` in `ext-dir`: the mapping
-  addresses that `:sure` may return, and the gazetteer of names the mention scan knows.
+  addresses that `:sure` may return, the gazetteer of names the mention scan knows, and
+  `ext-dir` itself for extension tools that read more files there.
   Throws on missing or unreadable files."
   [data-dir ext-dir]
   (let [rows (read-csv (io/file data-dir "mapping.csv"))
@@ -170,7 +174,8 @@
                             :let [k (name-key a)]
                             :when (seq k)]
                         (entry k #{[:province (name-key target)]} true))]
-    {:addresses (mapv (fn [{:keys [address] :as a}]
+    {:ext-dir ext-dir
+     :addresses (mapv (fn [{:keys [address] :as a}]
                         (assoc a :keys (update-vals address #(when % (name-key %)))))
                       addresses)
      :entries (into (mapv (fn [[words pairs]] (entry words pairs false)) by-words)

@@ -1,0 +1,7 @@
+{
+  "comment": "Render vocabulary for the held-out address set (ext.address-heldout). Not read by the verifier.",
+  "province_aliases": {"Hồ Chí Minh": ["TP HCM", "Tp.HCM", "HCMC"]},
+  "distractors": ["Số nhà 7", "Ngõ 15", "Kiệt 3", "đường Trần Hưng Đạo", "Tầng 2", "giao buổi sáng", "Chung cư A"],
+  "separators": [", ", " , ", "; ", " – ", " | ", "\n", ","],
+  "unknown_districts": ["Ba Đình", "Cầu Giấy", "Bình Thạnh", "Gò Vấp", "Thanh Khê"]
+}
