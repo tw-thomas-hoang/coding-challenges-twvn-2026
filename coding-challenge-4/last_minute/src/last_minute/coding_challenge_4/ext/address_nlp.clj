@@ -208,16 +208,14 @@
   (let [cleaned (-> (Normalizer/normalize raw Normalizer$Form/NFC)
                     (str/replace note-re "")
                     (str/replace #"^[\s,;\-]+|[\s,;\-]+$" ""))
-        parts (->> (str/split cleaned #"\s*,\s*|\s+-\s+")
-                   (map str/trim)
-                   (remove str/blank?)
-                   vec)]
-    (if (= 1 (count parts))
-      (let [s (str/replace (first parts)
-                           #"(?iu)\s+(?=(?:P\.?|Phường|Phuong|Q\.?|Quận|Quan|H\.?|Huyện|Huyen|TP\.?|Tỉnh|Tinh|HCM)\b)"
-                           ", ")]
-        (->> (str/split s #",") (map str/trim) (remove str/blank?) vec))
-      parts)))
+        ;; A tag also starts a part when its comma is missing, so no tagged token hides.
+        ;; `U` makes `\b` Unicode-aware, so `Hà` is not read as the `H` tag.
+        tag-start #"(?iU)\s+(?=(?:P\.?|Phường|Phuong|Q\.?|Quận|Quan|H\.?|Huyện|Huyen|TP\.?|Tỉnh|Tinh|HCM)\b)"]
+    (into []
+          (comp (mapcat #(str/split (str/replace % tag-start ", ") #","))
+                (map str/trim)
+                (remove str/blank?))
+          (str/split cleaned #"\s*,\s*|\s+-\s+"))))
 
 (defn attach-ward-point
   "Returns a deterministic seeded point map from `ext.routing-address/ward->seeded-point`
