@@ -236,18 +236,26 @@
      :reason reason
      :redacted-preview redacted}))
 
-(defn- last-admin-match [parts hint exact ascii]
-  (some (fn [part]
-          (when (= hint (token-admin-hint part))
-            (match-token part exact ascii nil)))
-        (rseq parts)))
+(defn- last-admin-match
+  "Prefers the last matching token with the requested prefix, then an unprefixed
+  match that cannot also name the other kind of administrative unit."
+  [parts hint [exact ascii] [other-exact other-ascii]]
+  (let [candidates (rseq parts)
+        match #(match-token % exact ascii nil)]
+    (or (some #(when (= hint (token-admin-hint %)) (match %)) candidates)
+        (some (fn [part]
+                (when-not (token-admin-hint part)
+                  (when-let [candidate (match part)]
+                    (when-not (match-token part other-exact other-ascii nil)
+                      candidate))))
+              candidates))))
 
 (defn parse-deterministic
   "Parses Vietnamese address text `raw` against `gaz` (see `load-gazetteer`) with
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
-  2-level wards before pre-merger district matching. An explicitly tagged district and known old ward are
-  checked together regardless of position. A conflict forces `:fallback` with reason `:district-ward-conflict` at any threshold.
+  2-level wards before pre-merger district matching. A known district and old ward are checked together regardless of position when the
+  tokens have prefixes or unambiguous names. A conflict forces `:fallback` with reason `:district-ward-conflict` at any threshold.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
   - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
@@ -290,10 +298,12 @@
                  ward-cands-2l (get-in gaz [:wards-by-prov prov] #{})
                  w2-exact (into {} (map (fn [w] [w w])) ward-cands-2l)
                  w2-ascii (into {} (map (fn [w] [(norm-ascii w) w])) ward-cands-2l)
-                 tagged-district (last-admin-match rest-parts :district dist-exact dist-ascii)
-                 tagged-ward (last-admin-match rest-parts :ward w2-exact w2-ascii)
-                 known-old-pair? (and tagged-district
-                                      (contains? (:mapped-old-wards gaz) [prov (:value tagged-ward)]))]
+                 district-match (last-admin-match rest-parts :district
+                                                  [dist-exact dist-ascii] [w2-exact w2-ascii])
+                 ward-match (last-admin-match rest-parts :ward
+                                              [w2-exact w2-ascii] [dist-exact dist-ascii])
+                 known-old-pair? (and district-match
+                                      (contains? (:mapped-old-wards gaz) [prov (:value ward-match)]))]
              ;; A known old ward and district must agree before a ward-only match can win.
              (if-let [w2-explicit (when (and (not known-old-pair?) last-tok (= :ward last-hint))
                                     (match-token last-tok w2-exact w2-ascii nil))]
@@ -301,7 +311,7 @@
                               (min (double p-conf) (double (:confidence w2-explicit)))
                               :deterministic threshold :post-merger-2level)
                (if-let [dist-m (if known-old-pair?
-                                 tagged-district
+                                 district-match
                                  (when last-tok (match-token last-tok dist-exact dist-ascii nil)))]
                  (let [dist (:value dist-m)
                        d-conf (double (:confidence dist-m))
@@ -310,7 +320,7 @@
                        w-ascii (into {} (map (fn [w] [(norm-ascii w) w])) w-cands)
                        prev-tok (when (>= (count rest-parts) 2) (nth rest-parts (- (count rest-parts) 2)))
                        w-m (if known-old-pair?
-                             (when (contains? w-cands (:value tagged-ward)) tagged-ward)
+                             (when (contains? w-cands (:value ward-match)) ward-match)
                              (when prev-tok (match-token prev-tok w-exact w-ascii nil)))]
                    (cond
                      w-m
