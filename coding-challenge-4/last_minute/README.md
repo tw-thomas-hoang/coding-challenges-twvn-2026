@@ -171,7 +171,11 @@ Name normalisation and blank district checks use Java whitespace and Unicode spa
 
 A shortest route longer than signed 64-bit kilometres fails at quote time, even though the search can compare larger detours. Transit settings that overflow the day count or the Java calendar also fail at quote time. Pickup scans one day at a time without an explicit search horizon when future capacity stays insufficient. The official examples and load data stay within the supported ranges.
 
-The JSON reader also has a string-length limit. A public-spec probe using a 21-million-character order ID stopped the process before any quote was emitted, including the quote for the next order. The brief leaves the intended ID and configuration bounds and conflicts between fee-file vehicle or fuel assignments and the written rules open.
+The order reader keeps Jackson’s default length ceiling for decoded strings as a per-value allocation guard. The reader has already buffered the input line when that ceiling applies. The replay store also retains each distinct order ID and its first quote for the run. Raising the string ceiling would allow larger individual allocations and leave cumulative replay memory unbounded. See the [stream reader](src/last_minute/coding_challenge_4/shell/stream.clj) and [ADR 0006](docs/decisions/0006-one-writer-and-ordered-output.md).
+
+A temporary probe on `9e481ab` reported that a 21-million-character ASCII order ID stopped the run before either that quote or the following quote. This is a limitation of the one-quote-per-valid-line contract in [§2.7](../README.md#27-input-and-output), which gives no ID length bound. The [public brief’s §3.2](../README.md) separately evaluates first-result storage by ID, line-by-line input and output, one-time data loading and route lookup reuse. The parser ceiling is an implementation boundary.
+
+The brief leaves the intended configuration bounds and conflicts between fee-file vehicle or fuel assignments and the written rules open.
 
 In the extension demos, `ext.vehicle-fit/truck-class-for-weight` classifies `:light` versus `:heavy` trucks from parcel chargeable weight as a demo proxy rather than legal vehicle gross-weight metadata, and applies inclusive `>=` against Hồ Chí Minh City's `2,500,000 g` threshold (`> 2,500 kg` in legal text; inferred from source). The [free-text address demo](docs/extensions/address-nlp.md) abstains on known district–ward conflicts and can still infer districts for ward-only demo rows with no old district in the public mapping.
 
