@@ -186,12 +186,12 @@
 
 (defn parse-hybrid
   "Runs `ext.address-nlp/parse-deterministic` on `gaz` and `raw` at `threshold` (default
-  `0.85`). Returns the deterministic result when `:route` is `:auto`; otherwise delegates
-  to `parse-python-fallback` (initializing Python on demand)."
+  `0.85`). Keeps automatic matches and confirmed district–ward conflicts. Delegates other
+  low-confidence results to `parse-python-fallback`, initializing Python on demand."
   ([gaz raw] (parse-hybrid gaz raw 0.85))
   ([gaz raw threshold]
    (let [det (anlp/parse-deterministic gaz raw threshold)]
-     (if (= :auto (:route det))
+     (if (or (= :auto (:route det)) (= :district-ward-conflict (:reason det)))
        det
        (parse-python-fallback gaz raw threshold)))))
 

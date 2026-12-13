@@ -116,6 +116,7 @@
   - `:districts-by-prov` `{norm-prov -> #{norm-district ...}}`
   - `:wards-by-prov-dist` `{[norm-prov norm-dist] -> #{norm-ward ...}}`
   - `:wards-by-prov` `{norm-prov -> #{norm-ward ...}}`
+  - `:mapped-old-wards` set of `[norm-prov norm-ward]` pairs with districts in `mapping.csv`
   - `:wards-table` ward lookup table from `ext.data/load-wards-csv`
 
   Throws `ex-info` on invalid `address-aliases.json` or `wards.csv`, and I/O exceptions
@@ -137,7 +138,12 @@
                          (mapv #(zipmap hdr %) (rest all))))
         districts-by-prov (atom {})
         wards-by-prov-dist (atom {})
-        wards-by-prov (atom {})]
+        wards-by-prov (atom {})
+        mapped-old-wards (into #{}
+                               (map (fn [{:keys [old_province old_ward]}]
+                                      [(norm/normalize-name old_province)
+                                       (norm/normalize-name old_ward)]))
+                               mapping-rows)]
     (doseq [{:keys [old_province old_district old_ward new_province new_ward]} mapping-rows]
       (let [op (norm/normalize-name old_province)
             od (norm/normalize-name old_district)
@@ -148,10 +154,11 @@
         (swap! wards-by-prov-dist update [op od] (fnil conj #{}) ow)
         (swap! wards-by-prov update np (fnil conj #{}) nw)
         (swap! wards-by-prov update op (fnil conj #{}) ow)))
-    ;; Seed every ward from wards.csv into both 2-level and 3-level lookup sets so wards resolve in either form.
+    ;; Ward-only rows may extend the demo catalogue, but cannot override a mapped district.
     (doseq [[[city ward] _] wards-table]
       (swap! wards-by-prov update city (fnil conj #{}) ward)
-      (doseq [d (get @districts-by-prov city)]
+      (doseq [d (get @districts-by-prov city)
+              :when (not (contains? mapped-old-wards [city ward]))]
         (swap! wards-by-prov-dist update [city d] (fnil conj #{}) ward)))
     {:prov-exact prov-exact
      :prov-ascii prov-ascii
@@ -159,6 +166,7 @@
      :districts-by-prov @districts-by-prov
      :wards-by-prov-dist @wards-by-prov-dist
      :wards-by-prov @wards-by-prov
+     :mapped-old-wards mapped-old-wards
      :wards-table wards-table}))
 
 (defn match-token
@@ -232,7 +240,8 @@
   "Parses Vietnamese address text `raw` against `gaz` (see `load-gazetteer`) with
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
-  2-level wards before pre-merger district matching.
+  2-level wards before pre-merger district matching. A district that conflicts with a
+  known old ward forces `:fallback` with reason `:district-ward-conflict` at any threshold.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
   - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
@@ -240,7 +249,7 @@
   - `:point` seeded ward point map or `{:status :unknown-ward :ward-key [province ward]}`
   - `:confidence` `double` in `[0.0, 1.0]` rounded to 3 decimal places
   - `:method` `:deterministic`
-  - `:route` `:auto` when `:confidence >= threshold`, otherwise `:fallback`
+  - `:route` `:auto` when confidence meets the threshold and no district–ward conflict exists
   - `:reason` keyword describing the matched or failed branch
   - `:redacted-preview` PII-redacted text used as the ward-point seed"
   ([gaz raw] (parse-deterministic gaz raw 0.85))
@@ -280,10 +289,19 @@
                        w-ascii (into {} (map (fn [w] [(norm-ascii w) w])) w-cands)
                        prev-tok (when (>= (count rest-parts) 2) (nth rest-parts (- (count rest-parts) 2)))
                        w-m (when prev-tok (match-token prev-tok w-exact w-ascii nil))]
-                   (if w-m
+                   (cond
+                     w-m
                      (finish-result gaz raw {:province prov :district dist :ward (:value w-m)}
                                     (min (double p-conf) d-conf (double (:confidence w-m)))
                                     :deterministic threshold :pre-merger-3level)
+
+                     (contains? (:mapped-old-wards gaz)
+                                [prov (:value (match-token prev-tok w2-exact w2-ascii nil))])
+                     (assoc (finish-result gaz raw {:province prov :district dist :ward nil}
+                                          0.0 :deterministic threshold :district-ward-conflict)
+                            :route :fallback)
+
+                     :else
                      (finish-result gaz raw {:province prov :district dist :ward nil}
                                     (* 0.55 (min (double p-conf) d-conf))
                                     :deterministic threshold :old-ward-unmatched)))
