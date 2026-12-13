@@ -256,6 +256,18 @@
                       candidate))))
               candidates))))
 
+(defn- district-elsewhere?
+  "Returns true when `part` names a district of a province other than `prov` in `gaz`."
+  [gaz prov part]
+  (boolean
+   (some (fn [[p districts]]
+           (and (not= p prov)
+                (match-token part
+                             (zipmap districts districts)
+                             (into {} (map (fn [d] [(norm-ascii d) d])) districts)
+                             nil)))
+         (:districts-by-prov gaz))))
+
 (defn- province-selection
   "Selects a recognised province by tag or unambiguous mapping evidence. Returns
   its token index and match, or a reason to abstain."
@@ -314,8 +326,10 @@
   confidence `threshold` (default `0.85`). Preserves `P.`/`Q.` administrative prefixes
   until disambiguation finishes so explicitly ward-prefixed tokens resolve as post-merger
   2-level wards before pre-merger district matching. A known district and old ward are
-  checked together in any order when tagged or unambiguous. Conflicting administrative tokens and
-  unresolved province choices force `:fallback` at any threshold.
+  checked together in any order when tagged or unambiguous. Conflicting administrative
+  tokens force `:fallback` at any threshold: two explicit wards, two explicit districts, an
+  explicit district of another province, a district that disagrees with its mapped ward,
+  or an unresolved province choice.
 
   Returns the parse-result map shared with `ext.address-nlp-python`:
   - `:address` `{:province str-or-nil :district str-or-nil :ward str-or-nil}`
@@ -376,8 +390,18 @@
                                       (comp (filter #(= :ward (token-admin-hint %)))
                                             (map #(strip-diacritics (norm/normalize-name %))))
                                       rest-parts)
+                 district-tokens (filterv #(= :district (token-admin-hint %)) rest-parts)
+                 explicit-districts (into #{}
+                                          (map #(strip-diacritics (norm/normalize-name %)))
+                                          district-tokens)
+                 ;; Keep every tagged district until it agrees with the selected province.
+                 foreign-district? (some #(and (nil? (match-token % dist-exact dist-ascii nil))
+                                               (district-elsewhere? gaz prov %))
+                                         district-tokens)
                  conflict (cond
                             (> (count explicit-wards) 1) :ambiguous-ward
+                            (> (count explicit-districts) 1) :ambiguous-district
+                            foreign-district? :district-province-conflict
                             (and (seq dual-districts) (nil? mapped-district)) :district-ward-conflict)]
              (if conflict
                (assoc (finish-result gaz raw {:province prov :district nil :ward nil}
