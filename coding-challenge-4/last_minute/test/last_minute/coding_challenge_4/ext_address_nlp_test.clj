@@ -93,3 +93,19 @@
   (let [result (anlp/parse-deterministic gaz "1, Bến Nghé, HCM")]
     (is (= :auto (:route result)))
     (is (= {:province "hồ chí minh" :district "1" :ward "bến nghé"} (:address result)))))
+
+(deftest province-selection-respects-tags-and-mapped-wards
+  (doseq [raw ["12 Đường A, P. Bình Phước, X. Tân Phú"
+               "Đồng Naii, P. Bình Phước, Tân Phú"
+               "Hẻm 8, P. Bình Phước, P. Tân Phú"
+               "Tỉnh Đồng Nai, Tỉnh Bình Phước, P. Bình Phước"]]
+    (testing raw
+      (let [result (anlp/parse-deterministic gaz raw)]
+        (is (= :fallback (:route result)))
+        (is (nil? (get-in result [:address :province]))))))
+  (doseq [raw ["12 Đường A, Đồng Nai, Bình Phước"
+               "12 Đường A, Tỉnh Đồng Nai, Bình Phước"]]
+    (testing raw
+      (let [result (anlp/parse-deterministic gaz raw)]
+        (is (= :auto (:route result)))
+        (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))

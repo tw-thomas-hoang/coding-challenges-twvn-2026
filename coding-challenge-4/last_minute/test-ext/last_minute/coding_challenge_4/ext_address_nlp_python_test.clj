@@ -66,3 +66,19 @@
     (is (= [:deterministic :fallback :district-ward-conflict]
            ((juxt :method :route :reason) result)))
     (is (nil? (get-in result [:address :ward])))))
+
+(deftest hybrid-keeps-province-role-and-abstention
+  (doseq [raw ["12 Đường A, P. Bình Phước, X. Tân Phú"
+               "Đồng Naii, P. Bình Phước, Tân Phú"
+               "Hẻm 8, P. Bình Phước, P. Tân Phú"
+               "Tỉnh Đồng Nai, Tỉnh Bình Phước, P. Bình Phước"]]
+    (testing raw
+      (let [result (py-anlp/parse-hybrid gaz raw)]
+        (is (= :fallback (:route result)))
+        (is (nil? (get-in result [:address :province]))))))
+  (doseq [raw ["12 Đường A, Đồng Nai, Bình Phước"
+               "12 Đường A, Tỉnh Đồng Nai, Bình Phước"]]
+    (testing raw
+      (let [result (py-anlp/parse-hybrid gaz raw)]
+        (is (= :auto (:route result)))
+        (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
