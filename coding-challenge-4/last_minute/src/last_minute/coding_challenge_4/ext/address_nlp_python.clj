@@ -187,9 +187,11 @@
           :redacted-preview redacted})))))
 
 (defn parse-hybrid
-  "Runs `ext.address-nlp/parse-deterministic` on `gaz` and `raw` at `threshold` (default
-  `0.85`). Keeps automatic matches and terminal administrative conflicts. Other
-  low-confidence results can use Python without replacing a recognised province."
+  "Returns the parse-result map of `ext.address-nlp/parse-deterministic` for `gaz` and
+  `raw` at `threshold` (default `0.85`) when it is `:auto` or a terminal administrative
+  conflict. Otherwise calls `parse-python-fallback`, which initialises Python on demand
+  (process-global side effect on the first call), and returns its result unless it
+  replaces the recognised province, in which case the deterministic result stands."
   ([gaz raw] (parse-hybrid gaz raw 0.85))
   ([gaz raw threshold]
    (let [det (anlp/parse-deterministic gaz raw threshold)]

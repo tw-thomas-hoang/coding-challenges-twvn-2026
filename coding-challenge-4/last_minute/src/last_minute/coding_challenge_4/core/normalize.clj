@@ -62,8 +62,9 @@
            (positive-integer? (:height-cm v)))))
 
 (defn blank-name?
-  "Returns true for an absent or empty name, or one containing only name separators.
-  Accepts the same whitespace as `normalize-name` and checks it before prefix removal."
+  "Returns true when name `s` is nil, empty, or contains only name separators (the same
+  Java whitespace and Unicode space separators that `normalize-name` collapses). Checks
+  `s` as given, before any prefix removal."
   [^String s]
   (or (nil? s) (.isEmpty s) (.matches (.matcher name-spaces-re s))))
 
@@ -143,9 +144,10 @@
     (- (min bound (max (- bound) (or parsed 0))) fraction-length)))
 
 (defn whole-measurement-token
-  "Returns nil for a non-positive or fractional JSON number token. Returns its exact
-  integer up to the useful measurement bound, then the bound itself. The bound is
-  the smallest dimension that forces volumetric grams above Long/MAX_VALUE."
+  "Returns the exact positive integer that JSON number text `token` denotes, capped at
+  the useful measurement bound, or nil when `token` is zero, negative, fractional or not
+  a JSON number. The bound is the smallest dimension that forces volumetric grams above
+  Long/MAX_VALUE, so any larger value returns the bound itself. `token` must be non-nil."
   [^String token]
   (when-not (.startsWith token "-")
     (if-let [n (parse-long token)]
