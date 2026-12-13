@@ -15,10 +15,10 @@
 (def ^:private ^Pattern name-spaces-re #"[\p{javaWhitespace}\p{Zs}]+")
 
 ;; Longest prefixes first so "thành phố" / "thị trấn" / "thị xã" match before abbreviations.
-;; A prefix counts only when followed by a dot, a space, or both.
+;; After space collapse, consume an optional dot even when preceded by a space.
 (def ^:private ^Pattern leading-prefix-re
   (Pattern/compile
-   "^(?:thành phố|thị trấn|thị xã|phường|huyện|tỉnh|quận|tp|tx|tt|xã|q|h|p|x)(?:\\.\\s*|\\s+)"))
+   "^(?:thành phố|thị trấn|thị xã|phường|huyện|tỉnh|quận|tp|tx|tt|xã|q|h|p|x)(?: ?\\. ?| )"))
 
 ;; Intake shape schemas only; administrative membership and rejection precedence live in core.pricing.
 (def AddressSchema
