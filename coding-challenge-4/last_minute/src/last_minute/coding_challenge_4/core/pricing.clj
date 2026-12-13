@@ -17,8 +17,8 @@
   multiplication promotes beyond signed long only when needed."
   [{:keys [length-cm width-cm height-cm]}]
   (let [prod (*' length-cm width-cm height-cm)
-        whole (quot prod 5)]
-    (if (zero? (rem prod 5)) whole (inc whole))))
+        whole (quot prod domain/volume-divisor)]
+    (if (zero? (rem prod domain/volume-divisor)) whole (inc whole))))
 
 (defn chargeable-weight-g
   "Returns chargeable WeightGrams, or :weight/above-long-range when unrepresentable.

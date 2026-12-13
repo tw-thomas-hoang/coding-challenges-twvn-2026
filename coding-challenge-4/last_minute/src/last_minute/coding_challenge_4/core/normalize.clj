@@ -121,26 +121,57 @@
 
 (m/=> parse-pos-whole [:=> [:cat :any] [:maybe [:int {:min 1}]]])
 
+(def ^:private oversized-measurement
+  (inc (*' domain/volume-divisor Long/MAX_VALUE)))
+
+(def ^:private measurement-digit-limit (count (str oversized-measurement)))
+
+(defn- decimal-shift
+  [exponent fraction-length digit-count]
+  ;; Beyond this bound only the sign of the exponent can affect validity or size.
+  (let [bound (+ digit-count measurement-digit-limit)
+        parsed (when exponent
+                 (or (parse-long exponent)
+                     (if (str/starts-with? exponent "-") (- bound) bound)))]
+    (- (min bound (max (- bound) (or parsed 0))) fraction-length)))
+
+(defn whole-measurement-token
+  "Returns nil for a non-positive or fractional JSON number token. Returns its exact
+  integer up to the useful measurement bound, then the bound itself. The bound is
+  the smallest dimension that forces volumetric grams above Long/MAX_VALUE."
+  [^String token]
+  (when-not (.startsWith token "-")
+    (if-let [n (parse-long token)]
+      (when (pos? n) n)
+      (let [[_ whole fraction exponent] (re-matches #"([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?" token)
+            ^String digits (str/replace-first (str whole fraction) #"^0+" "")]
+        (when-not (.isEmpty digits)
+          (let [length (.length digits)
+                shift (decimal-shift exponent (count fraction) (+ (count whole) (count fraction)))
+                integer-length (+ length shift)]
+            (when (and (pos? integer-length)
+                       (or (not (neg? shift))
+                           (loop [i (dec length)]
+                             (cond
+                               (< i integer-length) true
+                               (= (.charAt digits i) \0) (recur (dec i))
+                               :else false))))
+              (if (> integer-length measurement-digit-limit)
+                oversized-measurement
+                (let [exact (if (neg? shift)
+                              (.substring digits 0 integer-length)
+                              (str digits (apply str (repeat shift "0"))))]
+                  (or (parse-long exact)
+                      (min oversized-measurement (biginteger exact))))))))))))
+
 (defn- parse-measurement
-  "Returns an exact positive integer for whole JSON measurement `v`, or nil.
-  Keeps the bounded parser's Long result when available; retains larger integers
-  for baseline intake without changing parse-pos-whole's extension contract."
+  "Returns a positive whole measurement up to the useful bound, or nil."
   [v]
-  (or (parse-pos-whole v)
-      (cond
-        (instance? BigDecimal v)
-        (let [^BigDecimal bd v]
-          (when (and (pos? (.signum bd))
-                     (<= (.scale (.stripTrailingZeros bd)) 0))
-            (.toBigIntegerExact bd)))
-
-        (instance? BigInteger v)
-        (when (pos? (.signum ^BigInteger v)) v)
-
-        (instance? clojure.lang.BigInt v)
-        (when (pos? v) v)
-
-        :else nil)))
+  (cond
+    (int? v) (when (pos? v) (long v))
+    (integer? v) (when (pos? v) (min v oversized-measurement))
+    (instance? BigDecimal v) (whole-measurement-token (.toString ^BigDecimal v))
+    :else nil))
 
 (defn parse-address
   "Raw 3-field projection for structured addresses (extension seam for upstream address-nlp).
@@ -157,8 +188,8 @@
 (defn parse-dimensions
   "Parses optional parcel dimensions into a closed union:
   :dims/absent (all three omitted/nil), :dims/invalid (partial or non-positive/fractional),
-   or a map of exact positive integers (:length-cm, :width-cm, :height-cm).
-   Dimension values may exceed signed long; never returns nil."
+   or a map of positive integers (:length-cm, :width-cm, :height-cm).
+   Each dimension is exact up to the smallest value that forces an oversized volume."
   [raw]
   {:post [(valid-dimensions-value? %)]}
   (let [l (:length_cm raw)

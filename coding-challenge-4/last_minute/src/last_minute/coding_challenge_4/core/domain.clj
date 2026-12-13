@@ -20,6 +20,10 @@
 (defrecord DistanceKm [^long km])
 (defrecord HubKey [slot hub-name day])
 
+(def volume-divisor
+  "Cubic centimetres per gram of volumetric weight."
+  5)
+
 (defn- non-negative-integer? [n]
   (and (integer? n) (not (neg? n))))
 

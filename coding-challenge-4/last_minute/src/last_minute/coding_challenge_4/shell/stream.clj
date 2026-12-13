@@ -5,21 +5,59 @@
             [jsonista.core :as jsonista]
             [last-minute.coding-challenge-4.core.dispatch :as dispatch]
             [last-minute.coding-challenge-4.core.normalize :as norm])
-  (:import [java.io BufferedReader BufferedWriter]))
+  (:import [com.fasterxml.jackson.core JsonFactory JsonFactoryBuilder JsonParser JsonToken StreamReadConstraints]
+           [com.fasterxml.jackson.databind ObjectMapper]
+           [java.io BufferedReader BufferedWriter]))
 
 (set! *warn-on-reflection* true)
 
-(def ^:private read-mapper
-  (jsonista/object-mapper {:decode-key-fn true :bigdecimals true}))
+(def ^:private ^JsonFactory order-json-factory
+  (-> (JsonFactoryBuilder.)
+      (.streamReadConstraints
+       (-> (StreamReadConstraints/builder)
+           (.maxNumberLength Integer/MAX_VALUE)
+           (.maxNestingDepth Integer/MAX_VALUE)
+           (.build)))
+      (.build)))
+
+(def ^:private ^ObjectMapper address-mapper
+  (jsonista/object-mapper {:decode-key-fn true}))
 
 (def ^:private write-mapper
   (jsonista/object-mapper {:encode-key-fn name}))
 
+(defn- read-measurement [^JsonParser parser]
+  (let [token (.currentToken parser)]
+    (cond
+      (.isNumeric token) (or (norm/whole-measurement-token (.getText parser)) :measurement/invalid)
+      (= token JsonToken/VALUE_NULL) nil
+      :else (do (.skipChildren parser) :measurement/invalid))))
+
 (defn read-json-line
-  "Returns decoded JSON value from `line` with keyword keys and BigDecimal decimals.
-  Throws on malformed JSON; does not validate order shape."
-  ^Object [^String line]
-  (jsonista/read-value line read-mapper))
+  "Reads an order object from `line`. Preserves guaranteed fields and classifies each
+  measurement without expanding its exponent. Ignores unrecognized top-level fields."
+  [^String line]
+  (with-open [parser (.createParser order-json-factory line)]
+    (when-not (= JsonToken/START_OBJECT (.nextToken parser))
+      (throw (ex-info "Expected a JSON order object" {})))
+    (loop [order {}]
+      (let [token (.nextToken parser)]
+        (cond
+          (= JsonToken/END_OBJECT token) order
+          (= JsonToken/FIELD_NAME token)
+          (let [field (.currentName parser)]
+            (.nextToken parser)
+            (recur (case field
+                     "order_id" (assoc order :order_id (.getText parser))
+                     "created_at" (assoc order :created_at (.getText parser))
+                     "from" (assoc order :from (.readValue address-mapper parser Object))
+                     "to" (assoc order :to (.readValue address-mapper parser Object))
+                     "weight_g" (assoc order :weight_g (read-measurement parser))
+                     "length_cm" (assoc order :length_cm (read-measurement parser))
+                     "width_cm" (assoc order :width_cm (read-measurement parser))
+                     "height_cm" (assoc order :height_cm (read-measurement parser))
+                     (do (.skipChildren parser) order))))
+          :else (throw (ex-info "Expected a field or the end of the order object" {})))))))
 
 (defn write-quote-json
   "Returns a JSON string for `quote-map` with the 12 wire keys in brief section 2.7 order.
