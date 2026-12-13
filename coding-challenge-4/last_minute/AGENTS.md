@@ -8,6 +8,7 @@ The baseline engine (`core.*` and `shell.*`) and its test suite (`test/last_minu
 
 - Run `./run.sh --setup-only` before timed runs so toolchain downloads and uberjar compilation stay outside the 60-second quoting budget ([ADR 0001](docs/decisions/0001-language-runtime-and-delivery.md)).
 - Keep temporary logs, briefs, and test fixtures in `$TMPDIR`, never in this repository.
+- Index documents name areas and link by topic. Leave counts and fast-changing lists to the command that prints them (`bb check:index-counts`).
 - Keep private denylist patterns outside the repository. Never commit secrets, personal paths, or private identifiers in code or docs.
 
 ## Where to find decisions and evidence
