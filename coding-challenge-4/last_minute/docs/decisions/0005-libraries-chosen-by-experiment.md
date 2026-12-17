@@ -62,3 +62,7 @@ JSON reading and writing sit behind two functions in the stream namespace. To sw
 - Profiling shows that parsing threatens the 60-second budget.
 - A candidate preserves the current reader’s numeric classification and quote output with a simpler build and edit path. The Fory codec would need a timed packaging and live-edit trial first.
 
+## Scratchpads
+
+- [00_preflight.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/00_preflight.clj)
+

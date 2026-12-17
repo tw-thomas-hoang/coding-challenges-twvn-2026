@@ -89,3 +89,7 @@ Remove `malli.instrument/instrument!` from the test runner to drop the function-
 ## Open questions
 
 - Should the differential oracle stay an offline command, or join the default check command?
+
+## Scratchpads
+
+- [02e_promises.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02e_promises.clj)

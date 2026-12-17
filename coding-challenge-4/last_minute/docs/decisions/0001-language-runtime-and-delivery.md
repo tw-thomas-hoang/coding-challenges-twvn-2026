@@ -66,3 +66,9 @@ A plain `java -jar` command works if the judge provides the pinned JVM. Babashka
 - Should `run.sh` restore the folder-local `mise` and Maven isolation variables from [cold setup cost](../experiments/cold-setup-cost.md) so parent `mise` configurations are ignored?
 - Should `run.sh` install `clj-kondo` only for development and check scripts? It adds `19.1 MB` to the judge's install, and `last_minute/mise.toml` pins it today (opened).
 - Do we ship a Windows `run.cmd`, or support macOS and Linux shells only?
+
+## Scratchpads
+
+- [00_preflight.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/00_preflight.clj)
+- [02c_addresses_python.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02c_addresses_python.clj)
+- [02d_routing.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02d_routing.clj)
