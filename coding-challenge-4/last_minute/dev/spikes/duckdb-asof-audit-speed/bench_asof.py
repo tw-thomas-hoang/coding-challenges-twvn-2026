@@ -1,30 +1,53 @@
-import time, os, duckdb
+import argparse
+from contextlib import contextmanager
+import gzip
+from itertools import islice
+from pathlib import Path
+import tempfile
+import time
 
-repo_data = "../../../../load/data"
-orders_100k = os.environ["TMPDIR"] + "/cc4-spikes/orders-100k.jsonl"
-orders_1m_gz = "../../../../load/orders-1m.jsonl.gz"
+import duckdb
 
-print("DuckDB version:", duckdb.__version__)
+CHALLENGE = Path(__file__).resolve().parents[4]
+REPO_DATA = CHALLENGE / "load" / "data"
+ORDERS_GZ = CHALLENGE / "load" / "orders-1m.jsonl.gz"
 
-def run_bench(label, path):
-    con = duckdb.connect(":memory:")
+
+@contextmanager
+def order_slice(path=None, source=ORDERS_GZ, rows=100000):
+    if path is not None:
+        yield Path(path)
+    else:
+        with tempfile.TemporaryDirectory(prefix="cc4-asof-") as root:
+            target = Path(root) / "orders.jsonl"
+            with gzip.open(source, "rb") as src, target.open("wb") as dst:
+                dst.writelines(islice(src, rows))
+            yield target
+
+
+def run_bench(label, path, repo_data=REPO_DATA):
+    with duckdb.connect(":memory:") as con:
+        return _query(con, label, path, Path(repo_data))
+
+
+def _query(con, label, path, repo_data):
     t0 = time.perf_counter()
-    con.execute(f"""
+    con.execute("""
         CREATE TABLE fuel AS
         SELECT CAST(effective_from AS DATE) AS eff_date, petrol, diesel
-        FROM read_json_auto('{repo_data}/fuel-prices.json')
+        FROM read_json_auto(?)
         ORDER BY eff_date;
-    """)
-    con.execute(f"""
+    """, [str(repo_data / "fuel-prices.json")])
+    con.execute("""
         CREATE TABLE mapping AS
         SELECT lower(trim(old_province)) AS op, lower(trim(old_district)) AS od, lower(trim(old_ward)) AS ow,
                lower(trim(new_province)) AS np, lower(trim(new_ward)) AS nw,
                CAST(effective_from AS DATE) AS merger_date
-        FROM read_csv_auto('{repo_data}/mapping.csv');
-    """)
+        FROM read_csv_auto(?);
+    """, [str(repo_data / "mapping.csv")])
     t_load = time.perf_counter()
     # Read JSONL + ASOF JOIN fuel prices + compute dedup row_number + basic weight check
-    res = con.execute(f"""
+    res = con.execute("""
         WITH raw_orders AS (
             SELECT
                 row_number() OVER () AS line_num,
@@ -33,13 +56,13 @@ def run_bench(label, path):
                 weight_g,
                 "from".province AS from_prov,
                 "to".province AS to_prov
-            FROM read_json('{path}', format='newline_delimited', columns={{
+            FROM read_json(?, format='newline_delimited', columns={
                 order_id: 'VARCHAR',
                 created_at: 'VARCHAR',
                 weight_g: 'VARCHAR',
                 "from": 'STRUCT(province VARCHAR, district VARCHAR, ward VARCHAR)',
                 "to": 'STRUCT(province VARCHAR, district VARCHAR, ward VARCHAR)'
-            }})
+            })
         ),
         deduped AS (
             SELECT *, row_number() OVER (PARTITION BY order_id ORDER BY line_num) AS occ
@@ -55,12 +78,31 @@ def run_bench(label, path):
                sum(CASE WHEN occ > 1 THEN 1 ELSE 0 END) AS dups,
                count(eff_date) AS matched_fuel
         FROM joined;
-    """).fetchone()
+    """, [str(path)]).fetchone()
     t1 = time.perf_counter()
     print(f"[{label}] total={(t1-t0)*1000:.1f} ms (meta={(t_load-t0)*1000:.1f} ms, scan+dedup+ASOF={(t1-t_load)*1000:.1f} ms) | rows={res}")
-    con.close()
+    return res
 
-run_bench("100k-jsonl (run 1)", orders_100k)
-run_bench("100k-jsonl (run 2)", orders_100k)
-run_bench("1M-jsonl.gz (run 1)", orders_1m_gz)
-run_bench("1M-jsonl.gz (run 2)", orders_1m_gz)
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Time an offline DuckDB ASOF audit on an order slice.")
+    parser.add_argument("--slice", type=Path, help="Existing JSONL slice; default: generate a bounded slice from committed gzip")
+    parser.add_argument("--source", type=Path, default=ORDERS_GZ, help="Gzip source for slice generation and --full")
+    parser.add_argument("--data-dir", type=Path, default=REPO_DATA, help="Fuel and mapping data directory")
+    parser.add_argument("--rows", type=int, default=100000, help="Generated slice rows (default: 100000; smoke: 8)")
+    parser.add_argument("--runs", type=int, default=2, help="Trials per input (default: 2; smoke: 1)")
+    parser.add_argument("--full", action="store_true", help="Also benchmark the full gzip; omitted for smoke runs")
+    args = parser.parse_args(argv)
+    if args.rows < 1 or args.runs < 1:
+        parser.error("--rows and --runs must be positive")
+    print("DuckDB version:", duckdb.__version__)
+    with order_slice(args.slice, args.source, args.rows) as path:
+        for trial in range(1, args.runs + 1):
+            run_bench(f"slice-jsonl (run {trial})", path, args.data_dir)
+    if args.full:
+        for trial in range(1, args.runs + 1):
+            run_bench(f"full-jsonl.gz (run {trial})", args.source, args.data_dir)
+
+
+if __name__ == "__main__":
+    main()

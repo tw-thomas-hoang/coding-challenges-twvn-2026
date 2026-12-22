@@ -33,7 +33,7 @@
 (defn make-sorted-map-boards [boards]
   (into (sorted-map) (map (fn [b] [(:effective_from b) b]) boards)))
 
-(defn lookup-vec-bsearch [smap ^String date-str]
+(defn lookup-sorted-map [smap ^String date-str]
   (when-let [e (first (rsubseq smap <= date-str))]
     (val e)))
 

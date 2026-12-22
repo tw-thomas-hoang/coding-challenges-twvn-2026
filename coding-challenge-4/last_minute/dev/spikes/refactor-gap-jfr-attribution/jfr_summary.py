@@ -42,11 +42,11 @@ def main():
             cpu[b] += 1
         elif t == "jdk.ObjectAllocationSample":
             alloc[b] += int(ev["values"].get("weight", 0))
-    tot_cpu = max(sum(cpu.values()), 1)
-    tot_alloc = max(sum(alloc.values()), 1)
+    tot_cpu = sum(cpu.values())
+    tot_alloc = sum(alloc.values())
     print(f"CPU samples: {tot_cpu} | Weighted alloc: {tot_alloc/1e6:.1f} MB")
     for label, _ in BUCKETS + [("Other / JVM", [])]:
-        print(f"  {label:38s} CPU {100*cpu[label]/tot_cpu:5.1f}%  Alloc {100*alloc[label]/tot_alloc:5.1f}% ({alloc[label]/1e6:7.1f} MB)")
+        print(f"  {label:38s} CPU {100*cpu[label]/max(tot_cpu, 1):5.1f}%  Alloc {100*alloc[label]/max(tot_alloc, 1):5.1f}% ({alloc[label]/1e6:7.1f} MB)")
 
 if __name__ == "__main__":
     main()

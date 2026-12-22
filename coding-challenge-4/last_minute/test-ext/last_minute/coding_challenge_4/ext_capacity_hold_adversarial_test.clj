@@ -117,6 +117,45 @@
                                           {:op :release-hold :hold-id "ghost-1" :now-epoch-s t0})]
         (is (= :rejected-not-found (:status r-rel)))))))
 
+(deftest http-book-and-release-require-the-stored-hold-day
+  (let [srv (http/start-server! rules {:port 0 :clock-fn (constantly 1751241600)})
+        base (str "http://127.0.0.1:" (:port srv))
+        c (client)]
+    (try
+      (doseq [[action day wrong-day expected-status confirmed-g]
+              [["book" "2025-07-05" "2025-07-06" "booked" 1000]
+               ["release" "2025-07-07" "2025-07-08" "released" 0]]]
+        (testing action
+          (let [payload {:hold_id (str "day-bound-" action) :account_id "shop-day"
+                         :vehicle "motorbike" :hub "Hồ Chí Minh" :day day :weight_g 1000}
+                endpoint (str "/holds/" action)
+                created (post-json c base "/holds" payload)
+                before (:body (send-req c base "GET" (hub-state-url "Hồ Chí Minh" day) nil))
+                wrong-before (:body (send-req c base "GET" (hub-state-url "Hồ Chí Minh" wrong-day) nil))
+                rejected (post-json c base endpoint (assoc payload :day wrong-day))
+                after (:body (send-req c base "GET" (hub-state-url "Hồ Chí Minh" day) nil))
+                wrong-after (:body (send-req c base "GET" (hub-state-url "Hồ Chí Minh" wrong-day) nil))
+                retried (post-json c base "/holds" payload)
+                accepted (post-json c base endpoint payload)
+                final-state (:body (send-req c base "GET" (hub-state-url "Hồ Chí Minh" day) nil))
+                rejected-again (post-json c base endpoint (assoc payload :day wrong-day))]
+            (is (= 201 (:status created)))
+            (is (= 1000 (:active_held_g before)))
+            (is (= 409 (:status rejected)))
+            (is (= "rejected-conflict" (get-in rejected [:body :status])))
+            (is (= before after))
+            (is (= wrong-before wrong-after))
+            (is (= 201 (:status retried)))
+            (is (= (:body created) (:body retried)))
+            (is (= 200 (:status accepted)))
+            (is (= expected-status (get-in accepted [:body :status])))
+            (is (= 0 (:active_held_g final-state)))
+            (is (= confirmed-g (:confirmed_g final-state)))
+            (is (= 409 (:status rejected-again)))
+            (is (= "rejected-conflict" (get-in rejected-again [:body :status]))))))
+      (finally
+        (http/stop-server! srv)))))
+
 (deftest http-adversarial-contract-repros
   (let [clock-s (AtomicLong. 1751241600)
         srv (http/start-server! rules {:port 0 :clock-fn #(.get clock-s)})

@@ -14,9 +14,19 @@
            [java.nio.charset StandardCharsets]
            [java.security MessageDigest]
            [java.time LocalDate]
-           [java.util HexFormat]))
+           [java.util HexFormat]
+           [java.util.zip GZIPInputStream]))
 
 (set! *warn-on-reflection* true)
+
+(defn read-order-lines [path]
+  (let [file (io/file (or path "../../../../load/orders-1m.jsonl.gz"))]
+    (if (str/ends-with? (.getName file) ".gz")
+      (with-open [stream (GZIPInputStream. (io/input-stream file))
+                  reader (io/reader stream :encoding "UTF-8")]
+        (vec (take 100000 (line-seq reader))))
+      (with-open [reader (io/reader file :encoding "UTF-8")]
+        (vec (line-seq reader))))))
 
 (defn sha256-bytes ^String [^bytes bs]
   (let [md (MessageDigest/getInstance "SHA-256")]
@@ -102,8 +112,7 @@
 
   ;; 5 alternating A/B runs on 100k slice (full engine parse+price+dispatch+encode)
   (let [rules (eng/load-rules data-dir)
-        lines (with-open [r (io/reader slice-path :encoding "UTF-8")]
-                (vec (line-seq r)))
+        lines (read-order-lines slice-path)
         run-once (fn [read-fn write-fn]
                    (let [baos (ByteArrayOutputStream. (* 100000 180))
                          t0 (System/nanoTime)]
@@ -131,6 +140,7 @@
                    (printf "  trial %d: charred=%.1f ms (sha=%s) | jsonista=%.1f ms (sha=%s)\n"
                            (inc i) (:ms c) (subs (:sha c) 0 12) (:ms j) (subs (:sha j) 0 12))
                    (flush)
+                   (assert (= (:sha c) (:sha j)) "Parser output bytes differ")
                    {:charred (:ms c) :jsonista (:ms j) :c-sha (:sha c) :j-sha (:sha j)}))
         c-sorted (sort (map :charred trials))
         j-sorted (sort (map :jsonista trials))]
@@ -216,8 +226,7 @@
 (defn run-e2 [slice-path data-dir]
   (println "\n================ E2: SEQUENTIAL VS CORE.ASYNC PIPELINE ================")
   (let [rules (eng/load-rules data-dir)
-        lines (with-open [r (io/reader slice-path :encoding "UTF-8")]
-                (vec (line-seq r)))
+        lines (read-order-lines slice-path)
         nworkers (max 2 (min 4 (.availableProcessors (Runtime/getRuntime))))
         ;; Pre-warm shortest-route cache once so worker threads only read cached distances (no HashMap race)
         _ (run-seq rules lines eng/jsonista-read eng/jsonista-write)
@@ -248,14 +257,12 @@
                         (dotimes [_ 3] (run-pipeline-unbatched rules lines eng/jsonista-read eng/jsonista-write nworkers)))]
       (println "  Profile files:" f-seq-cpu f-seq-alloc f-unb-alloc))))
 
-(defn -main [& _]
+(defn -main [& [slice-path]]
   (let [repo-cc4 "../../../.."
         nblocks (eng/verify-worked-examples! (str repo-cc4 "/data")
                                              (str repo-cc4 "/examples/worked-examples.json"))]
     (println (str "Worked examples verified: " nblocks "/17 blocks PASS"))
     ;; E1 already measured
-    (run-e3 (str (System/getenv "TMPDIR") "/cc4-spikes/orders-100k.jsonl")
-            (str repo-cc4 "/load/data"))
-    (run-e2 (str (System/getenv "TMPDIR") "/cc4-spikes/orders-100k.jsonl")
-            (str repo-cc4 "/load/data"))
+    (run-e3 slice-path (str repo-cc4 "/load/data"))
+    (run-e2 slice-path (str repo-cc4 "/load/data"))
     (shutdown-agents)))

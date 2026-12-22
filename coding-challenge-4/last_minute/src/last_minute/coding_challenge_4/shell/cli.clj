@@ -4,8 +4,11 @@
   (:require [clojure.string :as str]
             [last-minute.coding-challenge-4.shell.data :as data]
             [last-minute.coding-challenge-4.shell.stream :as stream])
-  (:import [java.io BufferedReader BufferedWriter FileOutputStream InputStreamReader OutputStreamWriter]
-           [java.nio.charset StandardCharsets]))
+  (:import [java.io BufferedReader BufferedWriter FileOutputStream IOException InputStreamReader OutputStreamWriter PrintStream]
+           [java.math BigInteger]
+           [java.nio.charset StandardCharsets]
+           [java.nio.file Files LinkOption NoSuchFileException Path]
+           [java.lang ProcessHandle]))
 
 (set! *warn-on-reflection* true)
 
@@ -53,6 +56,71 @@
           :else
           (recur (next rem) (assoc opts :data-dir a)))))))
 
+(defn- checked-writer
+  ^BufferedWriter [^PrintStream output]
+  (proxy [BufferedWriter] [(OutputStreamWriter. output StandardCharsets/UTF_8) 65536]
+    (flush []
+      (proxy-super flush)
+      (when (.checkError output)
+        (throw (IOException. "Output stream failed"))))))
+
+(defn- file-identity [^Path path]
+  (let [attrs (Files/readAttributes path "unix:dev,ino" (make-array LinkOption 0))]
+    [(.get attrs "dev") (.get attrs "ino")]))
+
+(defn- mac-stream-identities []
+  (let [process (.start (doto (ProcessBuilder.
+                             ^"[Ljava.lang.String;"
+                             (into-array String ["/usr/sbin/lsof" "-nP" "-a" "-p"
+                                                 (str (.pid (ProcessHandle/current)))
+                                                 "-d" "0,1" "-FftDi"]))
+                         (.redirectErrorStream true)))
+        out (with-open [rdr (InputStreamReader. (.getInputStream process) StandardCharsets/UTF_8)]
+              (slurp rdr))
+        exit (.waitFor process)
+        [_ streams]
+        (reduce (fn [[fd streams] ^String line]
+                  (let [tag (first line)
+                        value (subs line 1)]
+                    (case tag
+                      \f [value (assoc streams value {})]
+                      \t [fd (assoc-in streams [fd :type] value)]
+                      \D [fd (assoc-in streams [fd :device] value)]
+                      \i [fd (assoc-in streams [fd :inode] value)]
+                      [fd streams])))
+                [nil {}] (str/split-lines out))]
+    (when-not (and (zero? exit) (every? #(get-in streams [% :type]) ["0" "1"]))
+      (throw (IOException. "Cannot identify stdin/stdout safely for --trace")))
+    (mapv (fn [fd]
+            (let [{:keys [type device inode]} (get streams fd)]
+              (when (and (= type "REG") (not (and device inode)))
+                (throw (IOException. "Cannot identify redirected stdin/stdout safely for --trace")))
+              (when (and device inode)
+                [(bigint (BigInteger. (str/replace device #"^0x" "") 16))
+                 (bigint inode)])))
+          ["0" "1"])))
+
+(defn- check-trace-target! [^String target]
+  (let [os (System/getProperty "os.name")
+        fd-root (cond
+                  (= os "Linux") "/proc/self/fd/"
+                  (= os "Mac OS X") "/dev/fd/"
+                  :else (throw (IOException. "Cannot identify stdin/stdout safely for --trace on this OS")))
+        descriptors (mapv #(Path/of (str fd-root %) (make-array String 0)) [0 1])
+        identities (if (= os "Linux")
+                     (mapv file-identity descriptors)
+                     (mac-stream-identities))
+        path (Path/of target (make-array String 0))
+        identity (try (file-identity path)
+                      (catch NoSuchFileException _ nil))]
+    (when (and identity
+               (or (some #(= identity %) identities)
+                   (some #(Files/isSameFile path ^Path %) descriptors)))
+      (throw (IOException. "--trace must not alias stdin or stdout")))
+    (when (and identity (some nil? identities)
+               (not (Files/isRegularFile path (make-array LinkOption 0))))
+      (throw (IOException. "Cannot identify non-file stdin/stdout safely for --trace")))))
+
 (defn -main
   "Runs the streaming quote engine. Catches Exception for operational/data errors (exits 1);
   AssertionError from checked unit preconditions intentionally terminates the process as an
@@ -63,13 +131,14 @@
       (if help?
         (binding [*out* *err*]
           (println usage-text))
-        (let [rules (data/load-rules data-dir)]
+        (let [_ (when (and trace (not= trace "stderr")) (check-trace-target! trace))
+              rules (data/load-rules data-dir)]
           (with-open [rdr (BufferedReader. (InputStreamReader. System/in StandardCharsets/UTF_8) 65536)
-                      wtr (BufferedWriter. (OutputStreamWriter. System/out StandardCharsets/UTF_8) 65536)]
+                      wtr (checked-writer System/out)]
             (if (nil? trace)
               (stream/process-stream-fast! rules rdr wtr)
               (if (= trace "stderr")
-                (let [tw (BufferedWriter. (OutputStreamWriter. System/err StandardCharsets/UTF_8) 65536)]
+                (let [tw (checked-writer System/err)]
                   (try
                     (stream/process-stream-traced! rules rdr wtr tw)
                     (finally (.flush tw))))

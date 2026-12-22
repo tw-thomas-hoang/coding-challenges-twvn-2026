@@ -313,15 +313,20 @@
 (defn- swap-command!
   "Applies `cmd` to `hub-a` via `swap!` and returns the winning attempt's result map.
   Uses a thread-local `res-atom` so retries on CAS contention overwrite earlier results.
-  When `counters` is non-nil, adds one to `:attempts` per update-function call and one to
-  `:commands` per completed command, so `attempts - commands` counts CAS retries."
+  Book and release reject a day mismatch inside the same atomic update without changing
+  hub state. When `counters` is non-nil, adds one to `:attempts` per update-function call
+  and one to `:commands` per completed command, so `attempts - commands` counts CAS retries."
   [hub-a counters policy cap-g cmd]
   (let [res-atom (atom nil)
         ^LongAdder attempts (:attempts counters)
         ^LongAdder commands (:commands counters)]
     (swap! hub-a (fn [st]
                    (when attempts (.increment attempts))
-                   (let [[next-st r] (hold/apply-command st policy cap-g cmd)]
+                   (let [existing (when (#{:book-hold :release-hold} (:op cmd))
+                                    (get-in st [:holds (:hold-id cmd)]))
+                         [next-st r] (if (and existing (not= (:day cmd) (:day existing)))
+                                       [st {:status :rejected-conflict :hold-id (:hold-id cmd)}]
+                                       (hold/apply-command st policy cap-g cmd))]
                      (reset! res-atom r)
                      next-st)))
     (when commands (.increment commands))
@@ -441,6 +446,7 @@
   - `POST /holds`: request a hold (`201` held, `409` conflict/no-capacity/account-cap, `400` invalid)
   - `POST /holds/book`: book a held reservation (`200` booked, `404` not found, `409` rejected)
   - `POST /holds/release`: release a held reservation (`200` released, `404` not found, `409` rejected)
+    Book and release require the stored hold's day; a mismatch returns `409` without mutation.
   - `GET /hub-state`: return capacity, confirmed, active-held, and remaining grams
   - `POST /quote-preview`: evaluate an order via `core.pricing/evaluate-order` without mutating holds
   - `GET /health`: `200 {\"status\":\"ok\"}` for load-balancer readiness; always served
@@ -480,12 +486,12 @@
               :counters hub-counters
               :owned (when assignment (assignment-owned-hubs rules assignment replica-id))}
         route-resolver (routes/make-route-resolver (:adjacency rules))
-        run-action (fn [{:keys [hold_id] :as b} op]
+        run-action (fn [{:keys [hold_id day] :as b} op]
                      (with-hub rules hubs b
                        (fn [_ cap-g a counters]
                          (let [now-s (long (clock))
                                r (swap-command! a counters policy cap-g
-                                                {:op op :hold-id hold_id :now-epoch-s now-s})]
+                                                {:op op :hold-id hold_id :day day :now-epoch-s now-s})]
                            {:status (status->http-code (:status r))
                             :body {:status (name (:status r)) :hold_id (:hold-id r)}}))))
         metrics-routes (when metrics?
