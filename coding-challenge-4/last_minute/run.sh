@@ -92,7 +92,7 @@ fi
 
 if jar_needs_rebuild; then
   echo "[run.sh] Building $JAR_FILE (logs on stderr)..." >&2
-  (cd "$TEAM_DIR" && mise exec -- clojure -T:build uber < /dev/null >&2)
+  (cd "$TEAM_DIR" && mise exec -- clojure -T:build uber :if-stale true < /dev/null >&2)
 fi
 
 JAVA_BIN="$(cd "$TEAM_DIR" && mise which java < /dev/null)"

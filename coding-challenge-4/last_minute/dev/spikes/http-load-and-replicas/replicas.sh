@@ -17,7 +17,7 @@ R=${READS_PER_HOLD:-10}
 LB="http://127.0.0.1:19290"
 mkdir -p "$OUT"
 CADDY_PID=
-cleanup() { [[ -n $CADDY_PID ]] && kill "$CADDY_PID" 2>/dev/null; stop_servers; }
+cleanup() { if [[ -n $CADDY_PID ]]; then stop_owned_tree "$CADDY_PID"; wait "$CADDY_PID" 2>/dev/null || true; fi; stop_servers; }
 trap cleanup EXIT
 
 for n in $NS; do
@@ -26,10 +26,11 @@ for n in $NS; do
     for i in $(seq 1 "$n"); do
       flags=()
       [[ $policy == hub ]] && flags=(--assignment "$INPUTS/assignment-$n.json" --replica-id "r$i")
-      start_server $((19300 + i)) "$OUT/server-$n-$policy-r$i.log" "${flags[@]}"
+      start_server $((19300 + i)) "$OUT/server-$n-$policy-r$i.log" ${flags[@]+"${flags[@]}"}
       urls+=("http://127.0.0.1:$((19300 + i))")
     done
     wait_health "${urls[@]}"
+    require_free_port 19290
     "$CADDY" run --config "$INPUTS/Caddyfile-$n-$policy" --adapter caddyfile > "$OUT/caddy-$n-$policy.log" 2>&1 &
     CADDY_PID=$!
     wait_health "$LB"
@@ -62,7 +63,7 @@ for n in $NS; do
         "$n" "$policy" "$R" "$rps" "$orders" "$day")
       step "$label" "$LB" "$orders" "$R" "$day" "$OUT/ladder-$n-$policy-$rps.json" "$OUT/results.jsonl" "${urls[@]}"
     done
-    kill "$CADDY_PID"; CADDY_PID=
+    stop_owned_tree "$CADDY_PID"; wait "$CADDY_PID" 2>/dev/null || true; CADDY_PID=
     stop_servers
   done
 done

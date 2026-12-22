@@ -10,9 +10,11 @@
             [last-minute.coding-challenge-4.shell.data :as data]
             [last-minute.coding-challenge-4.shell.stream :as stream])
   (:import [java.io BufferedReader BufferedWriter InputStreamReader OutputStreamWriter PipedInputStream PipedOutputStream StringReader StringWriter]
+           [java.lang ProcessBuilder$Redirect]
            [java.nio.charset StandardCharsets]
            [java.nio.file Files]
-           [java.nio.file.attribute FileAttribute]))
+           [java.nio.file.attribute FileAttribute]
+           [java.util.concurrent TimeUnit]))
 
 (def ^:private sample-rules (data/load-rules "../data"))
 (def ^:private read-mapper (jsonista/object-mapper {:decode-key-fn true :bigdecimals true}))
@@ -176,6 +178,150 @@
                      (let [quote (jsonista/read-value (str sw) read-mapper)
                            amounts (mapv quote [:base :surcharge :total])]
                        [(:status quote) amounts (every? integer? amounts)])))))))
+      (finally
+        (doseq [f (reverse (file-seq tmp-dir))]
+          (.delete ^java.io.File f))))))
+
+(deftest order-id-beyond-jackson-default-limit-does-not-stop-following-orders
+  (let [id (.repeat "x" 21000000)
+        suffix (str "\",\"created_at\":\"2025-06-30\",\"weight_g\":1500,"
+                    "\"from\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"},"
+                    "\"to\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"}}\n")
+        input (str "{\"order_id\":\"" id suffix "{\"order_id\":\"following" suffix)
+        output (StringWriter.)]
+    (is (= 2 (stream/process-stream-fast! sample-rules
+                                         (BufferedReader. (StringReader. input))
+                                         (BufferedWriter. output))))
+    (with-open [reader (BufferedReader. (StringReader. (str output)))]
+      (let [first-line (.readLine reader)
+            second-quote (jsonista/read-value ^String (.readLine reader) read-mapper)]
+        (is (true? (= id (:order_id (stream/read-json-line first-line)))))
+        (is (str/includes? first-line "\"status\":\"quoted\""))
+        (is (= ["following" "quoted" false]
+               ((juxt :order_id :status :duplicate) second-quote)))
+        (is (nil? (.readLine reader)))))))
+
+(defn- engine-command [& args]
+  (into [(.getPath (io/file (System/getProperty "java.home") "bin" "java"))
+         "-jar" (.getCanonicalPath (io/file "target" "last-minute-engine.jar"))
+         (.getCanonicalPath (io/file "../data"))]
+        args))
+
+(defn- await-cli [^Process process]
+  (let [exited? (.waitFor process 10 TimeUnit/SECONDS)]
+    (when-not exited?
+      (.destroyForcibly process)
+      (.waitFor process))
+    {:exited? exited?
+     :code (.exitValue process)
+     :err (slurp (.getErrorStream process) :encoding "UTF-8")}))
+
+(deftest cli-output-failure-exits-without-waiting-for-stdin-eof
+  (let [tmp-dir (.toFile (Files/createTempDirectory "cc4-output-failure-"
+                                                  (make-array FileAttribute 0)))
+        input (str "{\"order_id\":\"" (.repeat "x" 4096)
+                   "\",\"created_at\":\"2025-06-30\",\"weight_g\":1500,"
+                   "\"from\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"},"
+                   "\"to\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"}}\n")]
+    (try
+      (doseq [traced? [false true]
+              failure [:broken-pipe :full-file]]
+        (testing (str failure ", traced = " traced?)
+          (let [command (apply engine-command (if traced? ["--trace" "stderr"] []))
+                command (if (= failure :full-file)
+                          (into ["/bin/sh" "-c" "ulimit -f 1; trap '' XFSZ; exec \"$@\"" "cc4-full-file"]
+                                command)
+                          command)
+                builder (ProcessBuilder. ^"[Ljava.lang.String;" (into-array String command))
+                _ (when (= failure :full-file)
+                    (.redirectOutput builder (io/file tmp-dir "full-output")))
+                process (.start builder)]
+            (try
+              (when (= failure :broken-pipe)
+                (.close (.getInputStream process)))
+              (.write (.getOutputStream process) (.getBytes input StandardCharsets/UTF_8))
+              (.flush (.getOutputStream process))
+              ;; Keep stdin open: a failed stdout must not wait for another order.
+              (let [{:keys [exited? code err]} (await-cli process)]
+                (is exited? "stdout failure waited for stdin EOF")
+                (is (= 1 code) err)
+                (is (str/includes? err "Output stream failed") err))
+              (finally
+                (.close (.getOutputStream process))
+                (.destroyForcibly process))))))
+      (finally
+        (doseq [f (reverse (file-seq tmp-dir))]
+          (.delete ^java.io.File f))))))
+
+(deftest cli-rejects-trace-aliases-before-truncating-stdin-or-stdout
+  (let [tmp-dir (.toFile (Files/createTempDirectory "cc4-trace-alias-"
+                                                  (make-array FileAttribute 0)))
+        source (io/file tmp-dir "orders.jsonl")
+        output (io/file tmp-dir "quotes.jsonl")
+        input (str "{\"order_id\":\"preserved\",\"created_at\":\"2025-06-30\",\"weight_g\":1500,"
+                   "\"from\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"},"
+                   "\"to\":{\"province\":\"Bình Dương\",\"district\":\"Thủ Dầu Một\"}}\n")
+        sentinel "existing stdout must survive\n"]
+    (try
+      (doseq [stream [:stdin :stdout]
+              alias [:direct :symlink :hardlink :descriptor]]
+        (testing (str stream " via " alias)
+          (spit source input :encoding "UTF-8")
+          (spit output sentinel :encoding "UTF-8")
+          (let [protected (if (= stream :stdin) source output)
+                link (io/file tmp-dir (str (name stream) "-" (name alias)))
+                trace (case alias
+                        :direct protected
+                        :symlink (do (Files/createSymbolicLink (.toPath link) (.toPath protected)
+                                                              (make-array FileAttribute 0))
+                                     link)
+                        :hardlink (do (Files/createLink (.toPath link) (.toPath protected)) link)
+                        :descriptor (io/file "/dev/fd" (if (= stream :stdin) "0" "1")))
+                builder (doto (ProcessBuilder. ^"[Ljava.lang.String;"
+                                                (into-array String (engine-command "--trace" (.getPath trace))))
+                          (.redirectInput source)
+                          (.redirectOutput (ProcessBuilder$Redirect/appendTo output)))
+                process (.start builder)
+                {:keys [exited? code err]} (await-cli process)]
+            (is exited? err)
+            (is (= 1 code) err)
+            (is (str/includes? err "--trace must not alias stdin or stdout") err)
+            (is (= input (slurp source :encoding "UTF-8")))
+            (is (= sentinel (slurp output :encoding "UTF-8"))))))
+      (testing "an independent new trace file remains usable"
+        (let [trace (io/file tmp-dir "new-trace.jsonl")
+              builder (doto (ProcessBuilder. ^"[Ljava.lang.String;"
+                                              (into-array String (engine-command "--trace" (.getPath trace))))
+                        (.redirectInput source)
+                        (.redirectOutput output))
+              process (.start builder)
+              {:keys [exited? code err]} (await-cli process)]
+          (is exited? err)
+          (is (zero? code) err)
+          (is (= ["preserved" "quoted"]
+                 ((juxt :order_id :status)
+                  (jsonista/read-value (slurp output :encoding "UTF-8") read-mapper))))
+          (is (= "preserved" (:order_id (jsonista/read-value (slurp trace :encoding "UTF-8") read-mapper))))
+          (is (= input (slurp source :encoding "UTF-8")))))
+      (testing "unsupported identity discovery fails closed only for file traces"
+        (doseq [trace [nil "stderr" (.getPath (io/file tmp-dir "unsupported-trace.jsonl"))]]
+          (let [command (apply engine-command (if trace ["--trace" trace] []))
+                command (into [(first command) "-Dos.name=Unsupported"] (rest command))
+                builder (doto (ProcessBuilder. ^"[Ljava.lang.String;" (into-array String command))
+                          (.redirectInput source)
+                          (.redirectOutput output))
+                process (.start builder)
+                {:keys [exited? code err]} (await-cli process)]
+            (is exited? err)
+            (if (and trace (not= trace "stderr"))
+              (do
+                (is (= 1 code) err)
+                (is (str/includes? err "Cannot identify stdin/stdout safely") err)
+                (is (not (.exists (io/file trace)))))
+              (do
+                (is (zero? code) err)
+                (is (= "preserved"
+                       (:order_id (jsonista/read-value (slurp output :encoding "UTF-8") read-mapper)))))))))
       (finally
         (doseq [f (reverse (file-seq tmp-dir))]
           (.delete ^java.io.File f))))))

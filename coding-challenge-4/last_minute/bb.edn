@@ -77,29 +77,26 @@
                                          (-> (process/shell {:out :string} "shasum" "-a" "256" p)
                                              :out str/trim (str/split (re-pattern "\\s+")) first))]
                          (fs/create-dirs out-dir)
-                         (cond
-                           (fs/exists? out-file)
-                           (println "Using existing" out-file)
-
-                           local-src
-                           (do
-                             (println "Copying local extract" local-src "->" out-file)
-                             (fs/copy local-src out-file))
-
-                           :else
-                           (do
-                             (println "Downloading pinned extract" url "->" out-file)
-                             (process/shell "curl" "-fsSL" "-o" out-file url)))
-                         (let [actual-sha (sha256-of out-file)]
-                           (if (= expected-sha actual-sha)
-                             (println "SHA-256 verified:" out-file actual-sha)
-                             (do
-                               (fs/delete-if-exists out-file)
-                               (binding [*out* *err*]
-                                 (println "ERROR: SHA-256 mismatch for" out-file)
-                                 (println "  expected:" expected-sha)
-                                 (println "  actual:  " actual-sha))
-                               (System/exit 1))))
+                         (if (and (fs/regular-file? out-file)
+                                  (= expected-sha (sha256-of out-file)))
+                           (println "SHA-256 verified:" out-file expected-sha)
+                           (let [pending (fs/create-temp-file {:dir out-dir :prefix ".download-"})]
+                             (try
+                               (if local-src
+                                 (do
+                                   (println "Copying local extract" local-src "->" out-file)
+                                   (fs/copy local-src pending {:replace-existing true}))
+                                 (do
+                                   (println "Downloading pinned extract" url "->" out-file)
+                                   (process/shell "curl" "-fsSL" "-o" (str pending) url)))
+                               (let [actual-sha (sha256-of (str pending))]
+                                 (when-not (= expected-sha actual-sha)
+                                   (throw (ex-info "Extract SHA-256 mismatch; check --source or retry the download."
+                                                   {:expected expected-sha :actual actual-sha}))))
+                               (fs/move pending out-file {:replace-existing true :atomic-move true})
+                               (println "SHA-256 verified:" out-file expected-sha)
+                               (finally
+                                 (fs/delete-if-exists pending)))))
                          (doseq [[fname exp] slice-shas]
                            (let [p (str out-dir "/" fname)]
                              (when (fs/exists? p)
@@ -147,31 +144,32 @@
                                                   (-> (process/shell {:out :string}
                                                                      exe "-c" "import sys; print('.'.join(map(str, sys.version_info[:3])))")
                                                       :out str/trim))]
-                                 (if (and (fs/exists? venv-py) (not force?))
-                                   (let [actual (py-version venv-py)]
-                                     (println "Preserving existing venv" venv-dir "(Python" actual "; pass --force to rebuild)"))
+                                 (when (and (or (fs/exists? venv-dir) (fs/sym-link? venv-dir))
+                                            (or (fs/sym-link? venv-dir)
+                                                (not (fs/regular-file? (fs/path venv-dir "pyvenv.cfg")))))
+                                   (throw (ex-info "Refusing to replace an unrecognized venv; choose a new --venv directory."
+                                                   {:venv venv-dir})))
+                                 (when (or force? (not (fs/exists? venv-py)))
                                    (let [mise-py (-> (process/shell {:out :string} "mise" "which" "python")
-                                                     :out str/trim)
-                                         _ (when (or (str/blank? mise-py) (not (fs/exists? mise-py)))
-                                             (binding [*out* *err*]
-                                               (println "ERROR: Could not resolve mise-pinned Python interpreter. Run `mise install` first."))
-                                             (System/exit 1))
-                                         mise-ver (py-version mise-py)
-                                         _ (when (not= expected-py mise-ver)
-                                             (binding [*out* *err*]
-                                               (println "ERROR: mise python version mismatch: expected" expected-py "got" mise-ver "at" mise-py))
-                                             (System/exit 1))]
+                                                     :out str/trim)]
+                                     (when (or (str/blank? mise-py) (not (fs/exists? mise-py)))
+                                       (throw (ex-info "Could not resolve pinned Python; run mise install."
+                                                       {:python mise-py})))
+                                     (let [actual (py-version mise-py)]
+                                       (when-not (= expected-py actual)
+                                         (throw (ex-info "Pinned Python version mismatch; run mise install."
+                                                         {:expected expected-py :actual actual}))))
                                      (when (and force? (fs/exists? venv-dir))
                                        (fs/delete-tree venv-dir))
-                                     (process/shell "uv" "venv" venv-dir "--python" mise-py "--no-python-downloads")
-                                     (process/shell "uv" "pip" "install" "--python" venv-py
-                                                    "--require-hashes" "-r" "data/ext/address-nlp-requirements.txt")
-                                     (let [actual (py-version venv-py)]
-                                       (when (not= expected-py actual)
-                                         (binding [*out* *err*]
-                                           (println "ERROR: Created venv Python version mismatch: expected" expected-py "got" actual))
-                                         (System/exit 1))
-                                       (println "Verified address-NLP venv:" venv-py "(Python" actual ")")))))}
+                                     (process/shell "uv" "venv" venv-dir "--python" mise-py
+                                                    "--no-python-downloads" "--allow-existing")))
+                                 (let [actual (py-version venv-py)]
+                                   (when-not (= expected-py actual)
+                                     (throw (ex-info "Venv Python version mismatch; pass --force to rebuild."
+                                                     {:expected expected-py :actual actual})))
+                                   (process/shell "uv" "pip" "install" "--python" venv-py
+                                                  "--require-hashes" "-r" "data/ext/address-nlp-requirements.txt")
+                                   (println "Verified address-NLP venv:" venv-py "(Python" actual ")")))}
   test:address {:doc "Run libpython-clj + underthesea Vietnamese address normalizer tests (uses :ext-address-nlp-test alias)"
                 :requires ([babashka.process :as process]
                            [clojure.string :as str])

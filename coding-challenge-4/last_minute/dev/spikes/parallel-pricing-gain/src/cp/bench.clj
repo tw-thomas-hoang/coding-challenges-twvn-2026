@@ -483,10 +483,18 @@
      :lines @nlines
      :sha (.formatHex (HexFormat/of) (.digest md))}))
 
-(defn -main [& _]
+(defn read-order-lines [path]
+  (let [file (io/file (or path "../../../../load/orders-1m.jsonl.gz"))]
+    (if (.endsWith (.getName file) ".gz")
+      (with-open [stream (GZIPInputStream. (io/input-stream file))
+                  reader (io/reader stream :encoding "UTF-8")]
+        (vec (take 100000 (line-seq reader))))
+      (with-open [reader (io/reader file :encoding "UTF-8")]
+        (vec (line-seq reader))))))
+
+(defn -main [& [slice-path]]
   (let [repo-cc4 "../../../.."
         load-data (str repo-cc4 "/load/data")
-        slice-100k (str (System/getenv "TMPDIR") "/cc4-spikes/orders-100k.jsonl")
         gz-1m (str repo-cc4 "/load/orders-1m.jsonl.gz")
         expected-1m-sha "9d1266d67fe399666a6eece87ce9f75fa2e7f798c48bc49fab2f1d2e1ba1a012"
         rules (eng/load-rules load-data)]
@@ -499,7 +507,7 @@
     ;; 2. Pricing benchmark on 100k slice (seq vs core.async batch-256 vs virtual-threads batch-256)
     (println "\n=== PRICING CONCURRENCY BENCH (100K SLICE, 5 ALTERNATING RUNS) ===")
     (let [eager-rules (rules-with-eager-routes rules build-all-pairs-seq)
-          lines (with-open [r (io/reader slice-100k :encoding "UTF-8")] (vec (line-seq r)))
+          lines (read-order-lines slice-path)
           nworkers (max 2 (min 8 (.availableProcessors (Runtime/getRuntime))))]
       ;; Warmup
       (dotimes [_ 2]

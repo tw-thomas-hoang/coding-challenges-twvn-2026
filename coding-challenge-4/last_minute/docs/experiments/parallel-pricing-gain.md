@@ -26,7 +26,7 @@ category: decision-driving
 ```bash
 cd dev/spikes/parallel-pricing-gain
 clojure -M -m spike.e1-e2-e3
-clojure -M:cp -m cp.bench
+clojure -M -m cp.bench
 clojure -T:build uber
 /usr/bin/time -l java -jar target/engine.jar ../../../../load/data jsonista < orders-1m.jsonl > out.jsonl
 ```
@@ -63,4 +63,4 @@ Informs [ADR 0001](../decisions/0001-language-runtime-and-delivery.md), [ADR 000
 ## Reproduce
 
 - Spike folder: [dev/spikes/parallel-pricing-gain/](../../dev/spikes/parallel-pricing-gain/) (`src/spike/e1_e2_e3.clj`, `src/spike/engine.clj`, `src/cp/bench.clj`, `build.clj`, `deps.edn`, `time-1m.txt`).
-- Decompress `coding-challenge-4/load/orders-1m.jsonl.gz`, build `orders-100k.jsonl` with `head -n 100000`, and run the commands in the Command section.
+- Both `spike.e1-e2-e3` and `cp.bench` default to reading the first 100,000 lines directly from `coding-challenge-4/load/orders-1m.jsonl.gz` (or accept an optional slice path argument). For the uberjar command, decompress `coding-challenge-4/load/orders-1m.jsonl.gz` into `orders-1m.jsonl`, then run the commands in the Command section.

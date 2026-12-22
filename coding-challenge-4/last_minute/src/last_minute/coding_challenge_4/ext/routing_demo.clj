@@ -21,7 +21,9 @@
             [last-minute.coding-challenge-4.ext.routing-graphhopper :as gh]
             [last-minute.coding-challenge-4.ext.routing-promise :as rprom]
             [last-minute.coding-challenge-4.ext.vehicle-fit :as vf])
-  (:import [java.util Arrays Random]))
+  (:import [java.nio.charset StandardCharsets]
+           [java.security MessageDigest]
+           [java.util Arrays HexFormat Random]))
 
 (set! *warn-on-reflection* true)
 
@@ -158,16 +160,38 @@
        :p99-us (percentile lat-us 0.99)
        :base-mins (vec base-mins)})))
 
-;; Precedence: CC4_OSM_PBF env var, then per-city center slice, then full country extract.
-(defn- resolve-pbf-for-slug [slug]
-  (let [env-pbf (System/getenv "CC4_OSM_PBF")
-        slice-pbf (str ".map-cache/" slug "-center.osm.pbf")
-        full-pbf ".map-cache/vietnam-261209.osm.pbf"]
-    (cond
-      (and env-pbf (.exists (io/file env-pbf))) env-pbf
-      (.exists (io/file slice-pbf)) slice-pbf
-      (.exists (io/file full-pbf)) full-pbf
-      :else nil)))
+(defn resolve-pbf-for-slug
+  "Selects an existing extract, preferring `:osm-pbf` (default `CC4_OSM_PBF`), then
+  the city slice, then the pinned country extract under `:map-cache-dir` (default
+  `.map-cache`). Returns nil when no candidate is a file."
+  ([slug] (resolve-pbf-for-slug slug {}))
+  ([slug {:keys [osm-pbf map-cache-dir]
+          :or {osm-pbf (System/getenv "CC4_OSM_PBF") map-cache-dir ".map-cache"}}]
+   (let [slice-pbf (str (io/file map-cache-dir (str slug "-center.osm.pbf")))
+         full-pbf (str (io/file map-cache-dir "vietnam-261209.osm.pbf"))]
+     (cond
+       (and osm-pbf (.isFile (io/file osm-pbf))) osm-pbf
+       (.isFile (io/file slice-pbf)) slice-pbf
+       (.isFile (io/file full-pbf)) full-pbf
+       :else nil))))
+
+(defn graph-cache-dir
+  "Returns a persisted graph directory keyed by the selected extract's canonical
+  path, size and modification time, the effective ban polygon, and the adapter source.
+  Profile or import changes therefore use a new graph without duplicating adapter
+  configuration here. Extracts replaced with identical size and timestamp require
+  clearing the cache or touching the extract."
+  [{:keys [osm-pbf ban-area cache-root cache-name]
+    :or {cache-root ".map-cache/gh-cache" cache-name "routing"}}]
+  (let [pbf (.getCanonicalFile (io/file osm-pbf))
+        identity [(.getPath pbf) (.length pbf) (.lastModified pbf)
+                  [(or (:ban-zone-id ban-area) "ban_zone") (:ring ban-area)]
+                  (slurp (io/resource "last_minute/coding_challenge_4/ext/routing_graphhopper.clj")
+                         :encoding "UTF-8")]
+        digest (.digest (MessageDigest/getInstance "SHA-256")
+                        (.getBytes (pr-str identity) StandardCharsets/UTF_8))
+        fingerprint (.formatHex (HexFormat/of) digest)]
+    (str (io/file cache-root (str cache-name "-" fingerprint)))))
 
 (defn evaluate-sample-order
   "Evaluates one sample `order` through the two-vehicle gate (`ext.vehicle-fit`),
@@ -223,7 +247,9 @@
         (println "Run `mise exec -- bb ext:fetch-osm` first."))
       (System/exit 2))
     (let [router (gh/open-router! {:osm-pbf pbf
-                                   :graph-cache-dir (str ".map-cache/gh-cache/" slug "-demo")
+                                   :graph-cache-dir (graph-cache-dir {:osm-pbf pbf
+                                                                      :ban-area ban-area
+                                                                      :cache-name (str slug "-demo")})
                                    :ban-area ban-area
                                    :snap-threshold-m 50.0})]
       (try
@@ -334,7 +360,7 @@
   and truck-ban polygons effective on `\"2026-07-05\"`.
 
   Side effects: reads `data/ext/` and `.osm.pbf` extracts from `CC4_OSM_PBF` or
-  `.map-cache/`, populates GraphHopper caches under `.map-cache/gh-cache/<slug>-demo`,
+  `.map-cache/`, populates extract/config-keyed graphs under `.map-cache/gh-cache/`,
   prints formatted reports to stdout, and calls `(System/exit 2)` when `--city` matches
   no dataset or an OSM extract is missing."
   [& args]

@@ -12,7 +12,8 @@
   "A step counts toward capacity when it dropped under 1% of arrivals. Unexpected statuses
   are reported beside it; under random routing they include bookings sent to a replica
   that never saw the hold."
-  [r] (< (:dropped r) (* 0.01 (max 1 (:http_reqs r)))))
+  [r] (and (number? (:iterations r))
+           (< (:dropped r) (* 0.01 (max 1 (+ (:iterations r) (:dropped r)))))))
 
 (defn us-per-req [cpu-s r] (when (and cpu-s (pos? (:http_reqs r))) (/ (* 1e6 cpu-s) (:http_reqs r))))
 
@@ -42,7 +43,8 @@
       (let [hs (get-in r [:invariant :hubs])]
         (tsv (:n r) (:policy r) (:holds_201 r) (:books_200 r) (:unexpected r)
              (count (filter :violated hs))
-             (f (apply max (map #(/ (double (:acked_g %)) (:capacity_g %)) hs)))
+             (f (when (every? #(and (number? (:capacity_g %)) (pos? (:capacity_g %))) hs)
+                  (reduce max 0 (map #(/ (double (:acked_g %)) (:capacity_g %)) hs))))
              (if (get-in r [:invariant :ok]) "ok" "VIOLATED"))))))
 
 (let [ladder (filter #(= "ladder" (:phase %)) rows)]
@@ -61,13 +63,16 @@
                              :when (seq ok)]
                          [n (apply max (map :http_rps ok))]))
             x1 (get peak 1)
-            obs (for [[n x] peak] [n (/ x x1)])
+            obs (when (and (number? x1) (pos? x1)) (for [[n x] peak] [n (/ x x1)]))
             model (fn [a b n] (/ n (+ 1 (* a (dec n)) (* b n (dec n)))))
             sse (fn [a b] (reduce + (for [[n c] obs] (Math/pow (- c (model a b n)) 2))))
-            [a b] (apply min-key #(apply sse %)
-                         (for [a (range 0 1.0001 0.005) b (range 0 0.2001 0.0005)] [a b]))]
-        (println (str "policy=" policy " X(1)=" (f x1) " alpha=" (f a) " beta=" (format "%.4f" (double b))
-                      (when (pos? b) (str " N*=" (f (Math/sqrt (/ (- 1 a) b)))))))
+            [a b] (when (seq obs)
+                    (apply min-key #(apply sse %)
+                           (for [a (range 0 1.0001 0.005) b (range 0 0.2001 0.0005)] [a b])))]
+        (if-not (seq obs)
+          (println (str "policy=" policy " USL fit skipped: no positive usable N=1 baseline"))
+          (println (str "policy=" policy " X(1)=" (f x1) " alpha=" (f a) " beta=" (format "%.4f" (double b))
+                      (when (pos? b) (str " N*=" (f (Math/sqrt (/ (- 1 a) b))))))))
         (doseq [[n c] obs]
           (println (str "  N=" n " observed=" (f c) " fitted=" (f (model a b n))
                         " residual=" (f (- c (model a b n))))))))))

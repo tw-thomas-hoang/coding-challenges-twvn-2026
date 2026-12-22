@@ -24,7 +24,8 @@
    "Hẻm 4 Thị xã Hội An, Đà Nẵng, P. Thạch Thang"
    "Hẻm 4 P2, P4, TP.HCM"
    "Hẻm 4 Xã Bình Phước, P. Tân Phú"
-   "Q. Ba Đình, Hà Nội, P. Hàng Đào"])
+   "Q. Ba Đình, Hà Nội, P. Hàng Đào"
+   "Đồng Nai, P. Sài Gòn, TP. Hồ Chí Minh"])
 
 (defn- permutations [xs]
   (if (empty? xs)
@@ -157,6 +158,27 @@
       (let [result (anlp/parse-deterministic gaz raw)]
         (is (= :auto (:route result)))
         (is (= {:province "đồng nai" :district nil :ward "bình phước"} (:address result)))))))
+
+(deftest explicit-province-must-account-for-competing-bare-province-names
+  (doseq [seed ["Đồng Nai, P. Sài Gòn, TP. Hồ Chí Minh"
+               "Dong Nai, P. Sai Gon, TP. Ho Chi Minh"]
+          raw (reorderings seed)
+          threshold [0.0 0.85]]
+    (testing raw
+      (is (= [:fallback :ambiguous-province
+              {:province nil :district nil :ward nil}]
+             ((juxt :route :reason :address)
+              (anlp/parse-deterministic gaz raw threshold))))))
+  (doseq [raw ["Bình Phước, Tỉnh Đồng Nai"
+               "Tỉnh Đồng Nai, Bình Phước"
+               "Binh Phuoc, Tỉnh Đồng Nai"
+               "Tỉnh Đồng Nai, Binh Phuoc"]]
+    (testing raw
+      (is (= [:auto {:province "đồng nai" :district nil :ward "bình phước"}]
+             ((juxt :route :address) (anlp/parse-deterministic gaz raw))))))
+  (is (= [:auto {:province "hồ chí minh" :district nil :ward "sài gòn"}]
+         ((juxt :route :address)
+          (anlp/parse-deterministic gaz "Hồ Chí Minh, P. Sài Gòn, TP. Hồ Chí Minh")))))
 
 (deftest explicit-districts-must-agree-with-the-province-and-each-other
   ;; The public mapping puts Hàng Đào in Hoàn Kiếm and Tân Quy in District 7.

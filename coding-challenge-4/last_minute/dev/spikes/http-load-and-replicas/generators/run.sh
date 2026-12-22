@@ -9,6 +9,8 @@ SPIKE=$(dirname "$HERE")
 ROOT=$(cd "$SPIKE/../../.." && pwd)
 WORK=${BENCH_WORK:-$(mktemp -d "${TMPDIR:-/tmp}/http-generators.XXXXXX")}
 PORT=${PORT:-19191}
+source "$SPIKE/process.sh"
+require_free_port "$PORT"
 export RATE=${RATE:-100} DURATION_S=${DURATION_S:-2}
 export TARGET="http://127.0.0.1:$PORT/hub-state?vehicle=motorbike&hub=H%E1%BB%93%20Ch%C3%AD%20Minh&day=2025-11-11"
 mkdir -p "$WORK/raw" "$WORK/java-tmp"
@@ -23,10 +25,21 @@ CP="$WORK/build/classes:$(cat "$WORK/classpath.txt")"
 (cd "$ROOT" && exec mise exec -- clojure -M:ext-http -m last-minute.coding-challenge-4.ext.http-ring \
   serve "$PORT" ../data --metrics) > "$WORK/raw/server.log" 2>&1 &
 SERVER_PID=$!
-trap 'kill -CONT ${JVM_PID:-$SERVER_PID} 2>/dev/null; kill ${JVM_PID:-} $SERVER_PID 2>/dev/null || true' EXIT
-for _ in $(seq 1 600); do curl -fs "http://127.0.0.1:$PORT/health" >/dev/null && break; sleep 0.1; done
-# SIGSTOP must reach the server JVM, not the mise or shell launcher: find it by its port.
-JVM_PID=$(lsof -t -iTCP:"$PORT" -sTCP:LISTEN)
+pauser=
+cleanup() {
+  if [[ -n $pauser ]]; then stop_owned_tree "$pauser"; wait "$pauser" 2>/dev/null || true; fi
+  stop_owned_tree "$SERVER_PID"
+  wait "$SERVER_PID" 2>/dev/null || true
+}
+trap cleanup EXIT
+JVM_PID=
+for _ in $(seq 1 600); do
+  kill -0 "$SERVER_PID" 2>/dev/null || { echo "server launch failed" >&2; exit 1; }
+  if JVM_PID=$(owned_listener "$PORT" "$SERVER_PID") && curl -fs "http://127.0.0.1:$PORT/health" >/dev/null; then break; fi
+  sleep 0.1
+done
+[[ -n $JVM_PID ]] || { echo "server never bound port $PORT" >&2; exit 1; }
+curl -fs "http://127.0.0.1:$PORT/health" >/dev/null
 [[ $(ps -o comm= -p "$JVM_PID") == *java ]] || { echo "port $PORT is not held by java" >&2; exit 1; }
 # Warm the JIT outside every measured interval.
 RATE=500 DURATION=4s MAX_VUS=100 SUMMARY="$WORK/raw/warmup.json" "$K6" run --quiet "$HERE/load.js" > /dev/null 2>&1
@@ -54,11 +67,12 @@ for run in 1 2 3 4 5; do
       pauser=
       if [[ $condition == stall ]]; then
         ( for _ in $(seq 1 2000); do grep -q BENCH_INJECTION_START "$stem.log" && break; sleep 0.01; done
-          sleep 0.5; kill -STOP "$JVM_PID"; sleep 0.2; kill -CONT "$JVM_PID" ) &
+          sleep 0.5; signal_owned STOP "$JVM_PID" "$SERVER_PID"; sleep 0.2
+          signal_owned CONT "$JVM_PID" "$SERVER_PID" ) &
         pauser=$!
       fi
       run_arm "$arm" "$stem" > "$stem.log" 2>&1
-      [[ -n $pauser ]] && wait "$pauser"
+      if [[ -n $pauser ]]; then wait "$pauser"; pauser=; fi
       curl -fs "http://127.0.0.1:$PORT/metrics" > "$stem-metrics.json"
     done
   done

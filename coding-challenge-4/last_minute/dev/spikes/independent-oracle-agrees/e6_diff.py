@@ -1,13 +1,18 @@
-import json, os, random, shutil, subprocess
+import argparse
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
 
-SPIKE = os.path.join(os.environ["TMPDIR"], "cc4-spikes")
-REPO_DATA = "../../../../data"
-ORACLE = os.path.join(SPIKE, "oracle-work", "oracle.py")
-E6_DIR = os.path.join(SPIKE, "e6-data")
-os.makedirs(E6_DIR, exist_ok=True)
+TEAM = Path(__file__).resolve().parents[3]
+REPO_DATA = TEAM.parent / "data"
+ORACLE = Path(__file__).resolve().parent / "oracle-work" / "oracle.py"
 
 def prep_dataset(dst, merger_date, roads_date, drop_road_node=None, odd_fees=False):
-    if os.path.exists(dst): shutil.rmtree(dst)
     shutil.copytree(REPO_DATA, dst)
     with open(os.path.join(dst, "mapping.csv"), encoding="utf-8") as f:
         mtxt = f.read().replace("2025-07-01", merger_date)
@@ -40,14 +45,7 @@ def prep_dataset(dst, merger_date, roads_date, drop_road_node=None, odd_fees=Fal
         with open(os.path.join(dst, "fees.json"), "w", encoding="utf-8") as f:
             json.dump(fees, f, ensure_ascii=False, indent=2)
 
-d0 = os.path.join(E6_DIR, "ds0")
-d1 = os.path.join(E6_DIR, "ds1")
-d2 = os.path.join(E6_DIR, "ds2")
-prep_dataset(d0, "2025-07-01", "2025-09-01")
-prep_dataset(d1, "2025-08-01", "2025-10-01", drop_road_node="Đà Nẵng")
-prep_dataset(d2, "2025-07-15", "2025-07-20", drop_road_node="Hồ Chí Minh", odd_fees=True)
-
-def gen_orders(seed, dates):
+def gen_orders(seed, dates, count=300):
     rng = random.Random(seed)
     old_addrs = [
         {"ward": "Phú Cường", "district": "Thủ Dầu Một", "province": "Bình Dương"},
@@ -79,7 +77,7 @@ def gen_orders(seed, dates):
     ]
     pool = old_addrs + new_addrs + bad_addrs
     orders, seen_ids = [], []
-    for i in range(300):
+    for i in range(count):
         if seen_ids and rng.random() < 0.15:
             oid = rng.choice(seen_ids)
         else:
@@ -99,25 +97,50 @@ def gen_orders(seed, dates):
         orders.append(o)
     return "\n".join(json.dumps(o, ensure_ascii=False) for o in orders) + "\n"
 
-def run_both(label, data_dir, payload):
-    p_py = subprocess.run(["python3", ORACLE, data_dir], input=payload, text=True, capture_output=True, check=True)
-    jar = os.path.join(SPIKE, "target", "engine.jar")
-    java_bin = os.path.join(SPIKE, ".mise/data/installs/java/openjdk-21.0.2/Contents/Home/bin/java")
-    p_clj = subprocess.run([java_bin, "-jar", jar, data_dir, "jsonista"], input=payload, text=True, capture_output=True, check=True)
+def run_both(label, data_dir, payload, engine):
+    p_py = subprocess.run([sys.executable, str(ORACLE), str(data_dir)], input=payload, text=True, capture_output=True, check=True)
+    p_clj = subprocess.run([*engine, str(data_dir)], input=payload, text=True, capture_output=True, check=True)
     py_lines = [json.loads(l) for l in p_py.stdout.splitlines() if l.strip()]
     clj_lines = [json.loads(l) for l in p_clj.stdout.splitlines() if l.strip()]
-    assert len(py_lines) == len(clj_lines), f"{label}: len mismatch {len(py_lines)} vs {len(clj_lines)}"
+    expected = len(payload.splitlines())
+    if len(py_lines) != expected or len(clj_lines) != expected:
+        raise ValueError(f"{label}: expected {expected} outputs, oracle={len(py_lines)}, engine={len(clj_lines)}")
     diffs = [(i, a, b) for i, (a, b) in enumerate(zip(py_lines, clj_lines)) if a != b]
     print(f"E6 [{label}]: compared {len(py_lines)} orders -> {len(diffs)} diffs")
     for idx, a, b in diffs[:5]:
         print(f"  DIFF line {idx}:\n    input     : {payload.splitlines()[idx]}\n    oracle(py): {a}\n    spike(clj): {b}")
     return len(diffs)
 
-tot = 0
-tot += run_both("ds0 (default dates, 300 orders)", d0,
-                gen_orders(1, ["2025-06-20", "2025-06-30", "2025-07-01", "2025-07-07", "2025-08-31", "2025-09-01", "2025-09-08"]))
-tot += run_both("ds1 (merger=08-01, roads=10-01, no Da Nang)", d1,
-                gen_orders(2, ["2025-06-20", "2025-07-31", "2025-08-01", "2025-09-30", "2025-10-01", "2025-10-05"]))
-tot += run_both("ds2 (odd fees, merger=07-15, roads=07-20, no HCM)", d2,
-                gen_orders(3, ["2025-06-20", "2025-07-14", "2025-07-15", "2025-07-19", "2025-07-20", "2025-09-08"]))
-print(f"E6 TOTAL DIFFS ACROSS 900 ORDERS / 3 DATA FOLDERS: {tot}")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Compare the checked-in oracle with the team engine.")
+    parser.add_argument("--launcher", type=Path, help="Executable launcher accepting a data directory; default: team run.sh")
+    parser.add_argument("--java", type=Path, help="Java executable, used with --jar instead of a launcher")
+    parser.add_argument("--jar", type=Path, help="Engine JAR accepting a data directory, used with --java")
+    parser.add_argument("--orders", type=int, default=300, help="Orders per dataset (default: 300; smoke: 8)")
+    args = parser.parse_args(argv)
+    if bool(args.java) != bool(args.jar) or (args.launcher and args.jar):
+        parser.error("use --launcher, or both --java and --jar")
+    if args.orders < 1:
+        parser.error("--orders must be positive")
+    engine = ([str(args.java.resolve()), "-jar", str(args.jar.resolve())] if args.jar
+              else [str((args.launcher or TEAM / "run.sh").resolve())])
+    cases = [
+        ("ds0", "2025-07-01", "2025-09-01", None, False,
+         ["2025-06-20", "2025-06-30", "2025-07-01", "2025-07-07", "2025-08-31", "2025-09-01", "2025-09-08"]),
+        ("ds1", "2025-08-01", "2025-10-01", "Đà Nẵng", False,
+         ["2025-06-20", "2025-07-31", "2025-08-01", "2025-09-30", "2025-10-01", "2025-10-05"]),
+        ("ds2", "2025-07-15", "2025-07-20", "Hồ Chí Minh", True,
+         ["2025-06-20", "2025-07-14", "2025-07-15", "2025-07-19", "2025-07-20", "2025-09-08"]),
+    ]
+    total = 0
+    with tempfile.TemporaryDirectory(prefix="cc4-oracle-") as root:
+        for seed, (label, merger, roads, drop, odd, dates) in enumerate(cases, 1):
+            data_dir = Path(root) / label
+            prep_dataset(data_dir, merger, roads, drop, odd)
+            total += run_both(label, data_dir, gen_orders(seed, dates, args.orders), engine)
+    print(f"E6 TOTAL DIFFS ACROSS {args.orders * len(cases)} ORDERS / {len(cases)} DATA FOLDERS: {total}")
+    return int(total != 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

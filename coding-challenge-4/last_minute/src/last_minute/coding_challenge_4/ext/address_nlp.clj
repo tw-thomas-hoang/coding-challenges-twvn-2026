@@ -289,7 +289,17 @@
         ambiguous {:reason :ambiguous-province}]
     (cond
       (seq explicit)
-      (if (apply = (map province explicit)) (first explicit) ambiguous)
+      (let [p (province (first explicit))
+            competing (remove #(= p (province %)) eligible)]
+        (if (and (apply = (map province explicit))
+                 (or (empty? competing)
+                     (let [wards (get mapped p)
+                           exact (zipmap wards wards)
+                           ascii (into {} (map (fn [w] [(norm-ascii w) w])) wards)]
+                       (every? #(match-token (nth parts (:index %)) exact ascii nil)
+                               competing))))
+          (first explicit)
+          ambiguous))
 
       (empty? eligible)
       (if (seq candidates) ambiguous {:reason :unknown-province})

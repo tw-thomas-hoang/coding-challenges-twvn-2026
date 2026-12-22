@@ -42,7 +42,7 @@
 
 (defn caddyfile [{:keys [replicas hubs]} policy]
   (str "{\n\tadmin off\n\tauto_https off\n\tlog default {\n\t\tlevel ERROR\n\t}\n}\n"
-       ":" lb-port " {\n"
+       "http://127.0.0.1:" lb-port " {\n\tbind 127.0.0.1\n"
        (when (= policy :hub)
          (str "\tmap {header.X-Hub-Key} {owner} {\n"
               (str/join (map #(str "\t\t" (:route_key %) " " (upstream (:replica %)) "\n") hubs))

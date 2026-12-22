@@ -15,6 +15,7 @@
   (-> (JsonFactoryBuilder.)
       (.streamReadConstraints
        (-> (StreamReadConstraints/builder)
+           (.maxStringLength Integer/MAX_VALUE)
            (.maxNumberLength Integer/MAX_VALUE)
            (.maxNestingDepth Integer/MAX_VALUE)
            (.build)))

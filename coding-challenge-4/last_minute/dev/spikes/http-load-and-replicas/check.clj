@@ -13,19 +13,35 @@
       sub (fn [k tag stat] (get-in m [(keyword (str (name k) "{" tag "}")) :values (keyword (name stat))]))
       hubs (:hubs (json/parse-string (slurp hubs-path) true))
       get-json (fn [url] (let [r (http/get url {:throw false})]
-                           {:status (:status r) :body (json/parse-string (:body r) true)}))
+                           {:status (:status r)
+                            :body (try (json/parse-string (:body r) true)
+                                       (catch Exception _ nil))}))
       metrics (mapv #(:body (get-json (str % "/metrics"))) replicas)
       per-hub (for [h hubs :when (:capacity_g h)]
                 (let [states (map #(get-json (str % "/hub-state?vehicle=" (:vehicle h)
                                                   "&hub=" (java.net.URLEncoder/encode ^String (:hub h) "UTF-8")
                                                   "&day=" day))
                                   replicas)
-                      cap (some #(get-in % [:body :effective_capacity_g]) states)
-                      confirmed (reduce + (keep #(when (= 200 (:status %)) (get-in % [:body :confirmed_g])) states))
+                      successes (filter #(= 200 (:status %)) states)
+                      state-ok? (and (seq replicas)
+                                     (= (or (:n label) (count replicas)) (count replicas))
+                                     (if (= "hub" (:policy label))
+                                       (and (= 1 (count successes))
+                                            (every? #(or (= 200 (:status %))
+                                                         (and (= 421 (:status %))
+                                                              (= "hub_not_owned" (get-in % [:body :error]))))
+                                                    states))
+                                       (= (count replicas) (count successes)))
+                                     (every? #(and (number? (get-in % [:body :effective_capacity_g]))
+                                                   (number? (get-in % [:body :confirmed_g])))
+                                             successes)
+                                     (= 1 (count (set (map #(get-in % [:body :effective_capacity_g]) successes)))))
+                      cap (when state-ok? (get-in (first successes) [:body :effective_capacity_g]))
+                      confirmed (when state-ok? (reduce + (map #(get-in % [:body :confirmed_g]) successes)))
                       acked (long (or (sub :bench_booked_g (str "hub:" (:route_key h)) :count) 0))]
                   {:hub (:route_key h) :capacity_g cap :acked_g acked :confirmed_g confirmed
                    :owners (count (filter #(= 200 (:status %)) states))
-                   :violated (or (> acked cap) (> confirmed cap))}))
+                   :violated (or (not state-ok?) (> acked cap) (> confirmed cap))}))
       route (fn [r] (let [k (str "route:" r)]
                       {:p50 (sub :http_req_duration k :med) :p99 (sub :http_req_duration k "p(99)")
                        :p999 (sub :http_req_duration k "p(99.9)") :max (sub :http_req_duration k :max)
@@ -45,6 +61,7 @@
     (merge label
            {:offered_orders_per_s (:orders label)
             :http_reqs (v :http_reqs :count) :http_rps x
+            :iterations (long (or (v :iterations :count) 0))
             :dropped (long (or (v :dropped_iterations :count) 0))
             :unexpected (long (or (v :bench_unexpected :count) 0))
             :holds_201 (v :bench_hold_201 :count) :holds_409 (v :bench_hold_409 :count)
