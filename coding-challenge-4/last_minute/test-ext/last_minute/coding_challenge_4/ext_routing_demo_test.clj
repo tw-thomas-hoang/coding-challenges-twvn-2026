@@ -5,7 +5,8 @@
             [last-minute.coding-challenge-4.ext.routing-demo :as rdemo]
             [last-minute.coding-challenge-4.ext.routing-graphhopper :as gh])
   (:import [java.nio.file Files]
-           [java.nio.file.attribute FileAttribute]))
+           [java.nio.file.attribute FileAttribute]
+           [org.openstreetmap.osmosis.osmbinary Fileformat$BlobHeader Osmformat$HeaderBlock]))
 
 ;; Loading the spike must compile its fixtures without importing maps or running measurements.
 (with-redefs [gh/open-router! (fn [_] (throw (ex-info "Benchmark load opened a router" {})))]
@@ -122,3 +123,18 @@
       (is (thrown? clojure.lang.ExceptionInfo
                    (fixture-inputs {:city-slug (:city-slug (ext-data/truck-ban-area-on
                                                          loaded (first (ffirst one-ward)) "2026-07-05"))}))))))
+
+(deftest osmosis-protobuf-header-roundtrip-succeeds
+  (testing "osmosis-osm-binary can serialize and parse an OSM HeaderBlock under the pinned protobuf-java runtime"
+    (let [header (-> (Osmformat$HeaderBlock/newBuilder)
+                     (.setWritingprogram "cc4-routing-compat-test")
+                     (.build))
+          payload (.toByteArray header)
+          parsed (Osmformat$HeaderBlock/parseFrom payload)
+          blob-header (-> (Fileformat$BlobHeader/newBuilder)
+                          (.setType "OSMHeader")
+                          (.setDatasize (alength payload))
+                          (.build))]
+      (is (= "cc4-routing-compat-test" (.getWritingprogram parsed)))
+      (is (= "OSMHeader" (.getType blob-header)))
+      (is (= (alength payload) (.getDatasize blob-header))))))

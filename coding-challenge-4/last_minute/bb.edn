@@ -27,6 +27,8 @@
   check:engine {:doc "Run clj-kondo purity lint and engine tests with reflection guard"
                 :requires ([last-minute.coding-challenge-4.checks.engine :as engine])
                 :task (engine/main-check *command-line-args*)}
+  check:security {:doc "Run closed-pipe EPIPE, isolated TMPDIR smoke, and Trivy resolved-JAR CVE gate"
+                  :task (apply shell "python3" "scripts/check_runtime_and_supply_chain.py" *command-line-args*)}
   test:engine {:doc "Run Clojure engine tests (optional namespace filter args)"
                :requires ([last-minute.coding-challenge-4.checks.engine :as engine])
                :task (engine/main-test *command-line-args*)}
