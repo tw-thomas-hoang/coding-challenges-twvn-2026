@@ -26,7 +26,7 @@ flowchart LR
   adrs -->|"cites evidence"| exps["docs/experiments/*.md"]
   exps -->|"names the decision it informs"| adrs
   exps -->|"links runnable source"| spikes["dev/spikes/*"]
-  adrs -.->|"links when a scratchpad exists"| scratch["dev/scratchpads/*.clj"]
+  adrs -.->|"links when a scratchpad exists"| scratch["dev/last_minute/coding_challenge_4/dev/demo/scratch/*.clj"]
   scratch -.->|"header names the ADR"| adrs
 ```
 

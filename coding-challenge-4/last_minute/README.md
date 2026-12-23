@@ -73,7 +73,7 @@ flowchart LR
   end
 
   subgraph exts["Isolated extension entry points (bb ext:*, never called by ./run.sh)"]
-    http["bb ext:serve / ext:demo (ext.http-ring + ext.capacity-hold)"]
+    http["bb ext:serve / ext:demo (ext.http-ring + ext.http-demo + ext.capacity-hold)"]
     hstate["Volatile per-hub atoms (Jetty 12)"]
     route["bb ext:routing-demo (ext.vehicle-fit + GraphHopper + ext.routing-promise)"]
     rcache["In-process ward route cache"]
@@ -107,7 +107,7 @@ Not shown: optional `--trace` JSONL output from `./run.sh`, standalone non-HTTP 
 | --- | --- | --- | --- |
 | `./run.sh [data-dir]` | `shell.cli` streams through `shell.stream`, `core.normalize`, `core.pricing`, `core.routes`, and `core.dispatch` over stdin/stdout JSONL | Run-local `HubCapacityBook`, `SeenOrders`, and lazy route cache in one JVM process | Yes (official judged entry point) |
 | `mise exec -- bb ext:story-demo` | Five separate acts in `ext.story-demo`: deterministic addresses, vehicle-fit plus optional OSM street route, fixed-6-minute city promise demo, temporary loopback Jetty race, temporary JSON rule-change reload | Ephemeral Jetty atoms and temp JSON copy created and torn down during the run | No (five-act demonstration; acts do not chain one parcel) |
-| `mise exec -- bb ext:serve [port]` / `bb ext:demo` | Loopback Ring + reitit + Muuntaja on Jetty 12 (`ext.http-ring` + `ext.capacity-hold`) with server-owned monotonic clock | Volatile in-memory per-`[vehicle hub]` atoms (`X-Hold-Durability: volatile-in-memory`); no baseline booking or WAL persistence | No (isolated HTTP hold demonstration) |
+| `mise exec -- bb ext:serve [port]` / `bb ext:demo` | Loopback Ring + reitit + Muuntaja on Jetty 12 (`ext.http-ring` + `ext.http-demo` + `ext.capacity-hold`) with server-owned monotonic clock | Volatile in-memory per-`[vehicle hub]` atoms (`X-Hold-Durability: volatile-in-memory`); no baseline booking or WAL persistence | No (isolated HTTP hold demonstration) |
 | `mise exec -- bb ext:routing-demo` | `ext.routing-demo`: vehicle-fit gate, GraphHopper 11.1 routing over `.map-cache/`, ward cache benchmark, city-calibrated `p90` promises, and synthetic SLO/SLA simulation | Local GraphHopper graph cache under `.map-cache/gh-cache/` and in-process ward route cache | No (isolated routing and promise demonstration) |
 | `mise exec -- bb ext:address-eval` | `ext.address-nlp` deterministic Clojure gazetteer plus `ext.address-nlp-python` (`libpython-clj`, `underthesea`, `rapidfuzz`) on 42 labelled addresses | Isolated Python venv `.venv-address-nlp/` | No (isolated free-text address evaluation) |
 

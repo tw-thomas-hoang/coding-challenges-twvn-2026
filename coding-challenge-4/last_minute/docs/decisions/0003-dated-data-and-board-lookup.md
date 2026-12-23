@@ -64,3 +64,9 @@ Swap the index inside `make-board-index` and `board-on-or-before`. Callers stay 
 ## Open questions
 
 - If two boards share a date, should startup validation reject the data, or should the later board win? The brief does not say.
+
+## Scratchpads
+
+- [02b_vehicle_fit.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02b_vehicle_fit.clj)
+- [02c_addresses.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02c_addresses.clj)
+- [02d_routing.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02d_routing.clj)

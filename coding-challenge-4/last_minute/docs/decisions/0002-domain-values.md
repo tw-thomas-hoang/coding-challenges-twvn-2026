@@ -70,3 +70,8 @@ Replace the four constructors with plain `long` pass-throughs or with `malli-nam
 
 - A matched run with a plain-map baseline shows the records cost more than 5% on 1,000,000 orders. This is the threshold of the cost experiment. Use paired runs with assertions on and off, because a profile alone cannot give causal timing.
 - The team adds more than 3 unit types. This is a team heuristic about constructor effort, not a measurement.
+
+## Scratchpads
+
+- [02c_addresses.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02c_addresses.clj)
+- [02c_addresses_python.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02c_addresses_python.clj)

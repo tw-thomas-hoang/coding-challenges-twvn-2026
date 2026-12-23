@@ -37,7 +37,7 @@
               :requires ([last-minute.coding-challenge-4.checks.load-bench :as load-bench])
               :task (load-bench/main *command-line-args*)}
   ext:demo {:doc "Run post-baseline Jetty 12 capacity-hold last-room race demo (uses :ext-http alias)"
-            :task (shell "clojure" "-M:ext-http" "-m" "last-minute.coding-challenge-4.ext.http-ring" "demo" "../data")}
+            :task (shell "clojure" "-M:ext-http" "-m" "last-minute.coding-challenge-4.ext.http-demo" "../data")}
   ext:story-demo {:doc "Run the five-act post-baseline extension story in one command (uses :ext-http:ext-routing aliases)"
                   :task (apply shell "clojure" "-M:ext-http:ext-routing" "-m" "last-minute.coding-challenge-4.ext.story-demo" *command-line-args*)}
   ext:serve {:doc "Start post-baseline Jetty 12 capacity-hold HTTP server (default port 8080, uses :ext-http alias)"

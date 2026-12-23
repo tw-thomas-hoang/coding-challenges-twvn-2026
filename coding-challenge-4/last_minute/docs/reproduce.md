@@ -93,7 +93,18 @@ mise exec -- bb test:http
 mise exec -- bb ext:demo
 ```
 
-Expect `bb test:http` to pass all contract, adversarial, 64-shop race, and concurrent `test.check` tests with `0` failures, `0` errors, and zero reflection warnings, and expect `bb ext:demo` to finish its loopback Jetty 12 last-room race with zero over-allocation (exit `0`). Warm runs take about `5` to `15` seconds.
+Expect `bb test:http` to pass the contract, adversarial, 64-shop race and concurrent `test.check` tests with `0` failures, `0` errors and no reflection warnings. Warm runs take about `5` to `15` seconds.
+
+In `bb ext:demo`, compare the first shop to finish with the shop that won the hold (`201`). The bars show client request times, not server commit order. Expect 15 `409 rejected-no-capacity` responses and one `200 booked` response. In the three `/hub-state` snapshots, the same weight moves from remaining to held to confirmed. The demo prints observations. The tests check for over-allocation.
+
+To inspect the responses in a Cursive REPL, start it in `last_minute` with the `:ext-http` alias:
+
+```clojure
+(require '[last-minute.coding-challenge-4.ext.http-demo :as http-demo])
+(def race (http-demo/run-demo! "../data"))
+(:shops race) ; All 16 hold responses in submission order
+(:book race)  ; Booking response for the winning hold
+```
 
 To exercise the live HTTP server manually (`ext:serve`), start the loopback server in one terminal (`mise exec -- bb ext:serve 8080 ../data`), probe it from a second terminal, and stop it with `Ctrl-C`:
 

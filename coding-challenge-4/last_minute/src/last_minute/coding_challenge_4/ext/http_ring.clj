@@ -17,7 +17,7 @@
   An optional shared assignment table plus `:replica-id` limits a replica to the hubs the
   table gives it; other hubs answer `421 hub_not_owned`.
 
-  Actions: `start-server!`, `stop-server!`, `run-demo!`, `-main`, and HTTP request
+  Actions: `start-server!`, `stop-server!`, `-main`, and HTTP request
   handling; `make-monotonic-clock` and `make-handler` allocate stateful closures.
   Calculations: `registry-hub-keys`, `assignment-owned-hubs`, `parse-serve-args`."
   (:require [clojure.java.io :as io]
@@ -41,13 +41,9 @@
             [last-minute.coding-challenge-4.ext.capacity-hold :as hold]
             [last-minute.coding-challenge-4.shell.data :as data])
   (:import [java.io ByteArrayInputStream ByteArrayOutputStream InputStream]
-           [java.net URI]
-           [java.net.http HttpClient HttpClient$Version HttpRequest HttpRequest$BodyPublishers
-            HttpResponse HttpResponse$BodyHandlers]
            [java.nio ByteBuffer]
            [java.nio.charset CodingErrorAction StandardCharsets]
-           [java.time Duration]
-           [java.util.concurrent CountDownLatch Executors Future Semaphore]
+           [java.util.concurrent Semaphore]
            [java.util.concurrent.atomic AtomicLong LongAdder]
            [org.HdrHistogram Histogram Recorder]
            [org.eclipse.jetty.server Server ServerConnector]
@@ -619,70 +615,11 @@
   (when server
     (.stop server)))
 
-(defn run-demo!
-  "Loads baseline rules from `data-dir`, starts a loopback Jetty 12 server on an ephemeral
-  port, runs a 16-shop concurrent last-room race against the first motorbike hub/day in
-  `rules`, books the first winning hold, queries `/hub-state`, prints the observed summary
-  to stdout, and stops the server in `finally`. Prints counts only; does not assert."
-  [data-dir]
-  (let [rules (data/load-rules data-dir)
-        first-board (first (:boards (:capacity-index rules)))
-        demo-day (str (:effective-from first-board))
-        [demo-hub demo-cap] (first (:motorbike-g first-board))
-        srv (start-server! rules {:port 0})
-        base (str "http://127.0.0.1:" (:port srv))
-        mapper (json/object-mapper {:decode-key-fn true})
-        client (-> (HttpClient/newBuilder)
-                   (.version HttpClient$Version/HTTP_1_1)
-                   (.connectTimeout (Duration/ofSeconds 5))
-                   (.build))
-        post! (fn [path m]
-                (let [req (-> (HttpRequest/newBuilder (URI/create (str base path)))
-                              (.timeout (Duration/ofSeconds 5))
-                              (.header "Content-Type" "application/json")
-                              (.POST (HttpRequest$BodyPublishers/ofString (json/write-value-as-string m)))
-                              (.build))
-                      ^HttpResponse resp (.send client req (HttpResponse$BodyHandlers/ofString))]
-                  {:status (.statusCode resp)
-                   :body (json/read-value (.body resp) mapper)}))]
-    (try
-      (let [latch (CountDownLatch. 1)
-            pool (Executors/newVirtualThreadPerTaskExecutor)
-            futs (mapv (fn [i]
-                         (.submit pool ^Callable
-                                  (fn []
-                                    (.await latch)
-                                    (post! "/holds"
-                                           {:hold_id (str "demo-race-" i)
-                                            :account_id (str "shop-" i)
-                                            :vehicle "motorbike"
-                                            :hub demo-hub
-                                            :day demo-day
-                                            :weight_g demo-cap}))))
-                       (range 16))
-            _ (.countDown latch)
-            results (mapv #(.get ^Future %) futs)
-            _ (.shutdown pool)
-            winners (filter #(= 201 (:status %)) results)
-            conflicts (filter #(= 409 (:status %)) results)
-            winner-id (:hold_id (:body (first winners)))
-            book-res (post! "/holds/book" {:hold_id winner-id :vehicle "motorbike"
-                                           :hub demo-hub :day demo-day})
-            state-req (-> (HttpRequest/newBuilder
-                           (URI/create (str base "/hub-state?vehicle=motorbike&hub="
-                                            (java.net.URLEncoder/encode ^String demo-hub "UTF-8")
-                                            "&day=" demo-day)))
-                          (.GET) (.build))
-            state-body (json/read-value (.body (.send client state-req (HttpResponse$BodyHandlers/ofString))) mapper)]
-        (println (format "Jetty 12 capacity-hold last-room race (16 shops x %d g on %s %s): winners=%d conflicts=%d book=%d confirmed_g=%d remaining_g=%d durability=%s"
-                         demo-cap demo-hub demo-day (count winners) (count conflicts) (:status book-res)
-                         (:confirmed_g state-body) (:remaining_g state-body) (:durability state-body))))
-      (finally
-        (stop-server! srv)))))
-
 (def ^:private usage
   (str "Usage: clojure -M:ext-http -m last-minute.coding-challenge-4.ext.http-ring "
-       "demo [data-dir] | serve [port] [data-dir] [--metrics] [--assignment <file> --replica-id <id>] [--max-in-flight <n>]"))
+       "serve [port] [data-dir] [--metrics] [--assignment <file> --replica-id <id>] [--max-in-flight <n>]\n"
+       "The race demo moved: run `mise exec -- bb ext:demo` or "
+       "`clojure -M:ext-http -m last-minute.coding-challenge-4.ext.http-demo [data-dir]`."))
 
 (defn parse-serve-args
   "Parses `serve` arguments into `{:port :data-dir :metrics? :assignment-path :replica-id :max-in-flight}`.
@@ -728,14 +665,13 @@
 
 (defn -main
   "CLI entrypoint for the capacity-hold HTTP adapter.
-  Supports `\"demo\" [data-dir]` (runs `run-demo!` and calls `shutdown-agents`) and
-  `\"serve\" [port] [data-dir] [flags]` (see `parse-serve-args`; binds `127.0.0.1:port` and
+  Supports `\"serve\" [port] [data-dir] [flags]` (see `parse-serve-args`; binds `127.0.0.1:port` and
   blocks indefinitely on `@(promise)`). An assignment file is a JSON array of
   `{\"vehicle\", \"hub\", \"replica\"}` objects, validated by `assignment-owned-hubs` before
-  the server binds. Prints usage and exits with status 2 for bad arguments or any other `cmd`."
+  the server binds. Prints usage and exits with status 2 for bad arguments or any other `cmd`.
+  The race demo lives in `ext.http-demo`."
   [& [cmd & args]]
   (case cmd
-    "demo" (do (run-demo! (or (first args) "../data")) (shutdown-agents))
     "serve" (let [{:keys [port data-dir metrics? assignment-path replica-id max-in-flight]}
                   (try (parse-serve-args args)
                        (catch Exception e

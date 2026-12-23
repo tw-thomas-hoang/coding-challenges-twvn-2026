@@ -127,3 +127,8 @@ A trigger starts a review. Supersede this record only after the team accepts an 
 
 - A reviewer who did not write the prototypes should score matched examples for both formats. The team has not yet named that reviewer. The scores decide whether the interpreter's readability is worth its `1.5x` to `2.4x` evaluation time.
 - Should every table row need an explicit `:action`, checked at startup? A missing `:action :scaled-cap` caused the one blind-read miss. This is proposed, not decided.
+
+## Scratchpads
+
+- [02a_capacity_hold.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02a_capacity_hold.clj)
+- [02b_vehicle_fit.clj](../../dev/last_minute/coding_challenge_4/dev/demo/scratch/02b_vehicle_fit.clj)
